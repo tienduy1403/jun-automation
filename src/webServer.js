@@ -25,6 +25,18 @@ const {
   bulkUpdateThreadsCommunity
 } = require('./threadsQueueManager');
 const { runThreadsQueue } = require('./threadsWorker');
+const {
+  resolveFbMediaDir,
+  loadFacebookConfig,
+  saveFacebookConfig,
+  readFacebookQueue,
+  buildOrSyncFacebookQueue,
+  updateFacebookJobsBulk,
+  reschedulePendingFacebookJobs,
+  resetFailedFacebookToPending,
+  bulkUpdateFacebookAffiliate
+} = require('./facebookQueueManager');
+const { runFacebookQueue } = require('./facebookWorker');
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -261,6 +273,100 @@ async function handleRequest(req, res) {
       workerState.lastError = null;
 
       runThreadsQueue({ dryRun, limit })
+        .then((result) => { workerState.lastResult = result; })
+        .catch((err) => { workerState.lastError = err.message; })
+        .finally(() => { workerState.running = false; });
+
+      sendJson(res, 202, { ok: true, workerState });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/facebook/state') {
+      const [campaign, queue, screenshots] = await Promise.all([
+        loadFacebookConfig(),
+        readFacebookQueue(),
+        listRecentScreenshots()
+      ]);
+      const fbRunning = Boolean(
+        workerState.running && String(workerState.mode || '').includes('FACEBOOK')
+      );
+      sendJson(res, 200, { campaign, queue, workerState, fbRunning, screenshots });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/config') {
+      const body = await readJsonBody(req);
+      if (typeof body.mediaInputDir === 'string' && body.mediaInputDir.trim()) {
+        try {
+          resolveFbMediaDir(body.mediaInputDir);
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const updated = await saveFacebookConfig(body);
+      sendJson(res, 200, { ok: true, campaign: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/scan') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      if (typeof body.mediaInputDir === 'string') {
+        try {
+          resolveFbMediaDir(body.mediaInputDir);
+          await saveFacebookConfig({ mediaInputDir: body.mediaInputDir.trim() });
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const result = await buildOrSyncFacebookQueue();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/queue') {
+      const body = await readJsonBody(req);
+      const queue = await updateFacebookJobsBulk(Array.isArray(body.updates) ? body.updates : []);
+      sendJson(res, 200, { ok: true, queue });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/reschedule') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await reschedulePendingFacebookJobs(body.startTime);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/retry-failed') {
+      const result = await resetFailedFacebookToPending();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/bulk-affiliate') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await bulkUpdateFacebookAffiliate(body.affiliateUrl, body.affiliateTitle);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/run') {
+      if (workerState.running) {
+        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const dryRun = Boolean(body.dryRun);
+      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
+
+      workerState.running = true;
+      workerState.mode = dryRun ? 'FACEBOOK DRY-RUN' : 'FACEBOOK REAL';
+      workerState.startedAt = new Date().toISOString();
+      workerState.lastError = null;
+
+      runFacebookQueue({ dryRun, limit })
         .then((result) => { workerState.lastResult = result; })
         .catch((err) => { workerState.lastError = err.message; })
         .finally(() => { workerState.running = false; });

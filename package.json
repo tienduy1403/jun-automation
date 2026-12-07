@@ -19,7 +19,12 @@
     "threads:status": "node src/index.js threads:status",
     "ui:service:install": "bash scripts/install-macos-service.sh",
     "ui:service:restart": "launchctl unload ~/Library/LaunchAgents/com.jun.automation.ui.plist 2>/dev/null || true; launchctl load ~/Library/LaunchAgents/com.jun.automation.ui.plist",
-    "ui:service:stop": "launchctl unload ~/Library/LaunchAgents/com.jun.automation.ui.plist"
+    "ui:service:stop": "launchctl unload ~/Library/LaunchAgents/com.jun.automation.ui.plist",
+    "inspect-facebook": "node src/index.js inspect-facebook",
+    "facebook:scan": "node src/index.js facebook:scan",
+    "facebook:run": "node src/index.js facebook:run",
+    "facebook:run:dry": "node src/index.js facebook:run --dry-run --limit 1",
+    "facebook:status": "node src/index.js facebook:status"
   },
   "dependencies": {
     "playwright": "^1.49.0"

@@ -5,6 +5,9 @@ const { runDomInspector } = require('./inspectShopeeDom');
 const { startWebServer } = require('./webServer');
 const { reconcileShopeeQueue } = require('./reconcileShopee');
 const { runThreadsDomInspector } = require('./inspectThreadsDom');
+const { runFacebookDomInspector } = require('./inspectFacebookDom');
+const { buildOrSyncFacebookQueue, readFacebookQueue } = require('./facebookQueueManager');
+const { runFacebookQueue } = require('./facebookWorker');
 const { buildOrSyncThreadsQueue, readThreadsQueue } = require('./threadsQueueManager');
 const { runThreadsQueue } = require('./threadsWorker');
 
@@ -21,7 +24,11 @@ function printUsage() {
   console.log('  inspect-threads  Mo Chrome thuong voi profile Threads de chup cau truc DOM');
   console.log('  threads:scan     Quet mediaInputDir va chia lich vao data/threads-queue.json');
   console.log('  threads:run      Chay cac job Threads PENDING (--dry-run, --limit <n>)');
-  console.log('  threads:status   Xem thong ke hang doi Threads');
+  console.log('  threads:status    Xem thong ke hang doi Threads');
+  console.log('  inspect-facebook  Mo Chrome thuong voi profile Facebook de chup cau truc DOM');
+  console.log('  facebook:scan     Quet mediaInputDir va chia lich vao data/facebook-queue.json');
+  console.log('  facebook:run      Chay cac job Facebook PENDING (--dry-run, --limit <n>)');
+  console.log('  facebook:status   Xem thong ke hang doi Facebook');
 }
 
 async function handleScan() {
@@ -114,6 +121,27 @@ async function main() {
     case 'inspect-threads':
       await runThreadsDomInspector();
       break;
+    case 'inspect-facebook':
+      await runFacebookDomInspector();
+      break;
+    case 'facebook:scan': {
+      const res = await buildOrSyncFacebookQueue();
+      console.log(`[facebook:scan] Da them ${res.addedCount} video moi. Tong: ${res.totalCount}.`);
+      break;
+    }
+    case 'facebook:status': {
+      const q = await readFacebookQueue();
+      const c = { PENDING: 0, DONE: 0, FAILED: 0 };
+      q.forEach((j) => { c[j.status] = (c[j.status] || 0) + 1; });
+      console.log(`[facebook:status] Tong: ${q.length} | PENDING: ${c.PENDING} | DONE: ${c.DONE} | FAILED: ${c.FAILED}`);
+      break;
+    }
+    case 'facebook:run': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runFacebookQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     case 'threads:scan': {
       const res = await buildOrSyncThreadsQueue();
       console.log(`[threads:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);

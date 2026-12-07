@@ -1,0 +1,16 @@
+{
+  "facebookUrl": "https://www.facebook.com/post/create",
+  "mediaInputDir": "/Users/phantienduy/Library/CloudStorage/GoogleDrive-tienduy1403@gmail.com/Drive của tôi/WorkSpace/Upvideo shopee/sau-khi-dong-wm",
+  "startTime": "2026-12-07T13:55:00+07:00",
+  "intervalMinutesMin": 60,
+  "intervalMinutesMax": 120,
+  "jitterMinutes": 10,
+  "keepSourceFiles": true,
+  "publishMode": "schedule",
+  "defaultCaption": "Túi xinh tặng kèm charm nhé!",
+  "defaultAffiliateUrl": "https://s.shopee.vn/80EoXbZ5u1",
+  "defaultAffiliateTitle": "Túi xinh + charm",
+  "uploadTimeoutMs": 180000,
+  "actionDelayMs": 1200,
+  "headless": false
+}
