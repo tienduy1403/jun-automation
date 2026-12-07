@@ -10,3 +10,4 @@ archive/
 *.avi
 .DS_Store
 data/threads-queue.json
+data/facebook-queue.json

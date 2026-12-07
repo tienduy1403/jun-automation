@@ -105,6 +105,7 @@
       <div style="display:flex;gap:6px;">
         <button type="button" id="tabBtnShopee" class="primary" onclick="switchTab('shopee')">Shopee Video</button>
         <button type="button" id="tabBtnThreads" class="outline" onclick="switchTab('threads')">Threads</button>
+        <button type="button" id="tabBtnFacebook" class="outline" onclick="switchTab('facebook')">Facebook Reels</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
@@ -307,6 +308,96 @@
         <button type="button" class="warn" id="t_btnDryRun" onclick="triggerThreadsRun(true)">Chạy thử 1 bài (Dry Run)</button>
         <button type="button" class="success" id="t_btnRealRun" onclick="triggerThreadsRun(false)">Bắt đầu chạy thật Threads</button>
         <button type="button" class="outline" onclick="loadThreadsState()">Làm mới trạng thái</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- TAB FACEBOOK REELS (ĐỘC LẬP HOÀN TOÀN) -->
+  <div id="tab-facebook" class="container" style="display:none;">
+    <section class="card">
+      <h2>1. Cấu hình Chiến dịch Facebook Reels</h2>
+      <div class="grid-2">
+        <div>
+          <label>Thư mục chứa video Facebook (mediaInputDir)</label>
+          <input type="text" id="fb_mediaInputDir" placeholder="/Users/phantienduy/Desktop/facebook-videos" />
+        </div>
+        <div>
+          <label>Chế độ đăng (publishMode)</label>
+          <select id="fb_publishMode">
+            <option value="schedule">Lên lịch đăng (schedule)</option>
+            <option value="now">Đăng ngay (now)</option>
+          </select>
+        </div>
+        <div>
+          <label>Thời gian bắt đầu (startTime)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="datetime-local" id="fb_startTime" style="flex:1;" />
+            <button type="button" class="outline" style="white-space:nowrap;padding:8px 10px;" onclick="setFbStartNow30()">Hiện tại + 30p</button>
+          </div>
+        </div>
+        <div>
+          <label>Giãn cách tối thiểu / tối đa (phút)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" id="fb_intervalMin" min="1" />
+            <input type="number" id="fb_intervalMax" min="1" />
+          </div>
+        </div>
+        <div>
+          <label>Link sản phẩm Affiliate (URL)</label>
+          <input type="text" id="fb_defaultAffiliateUrl" placeholder="https://s.shopee.vn/..." />
+        </div>
+        <div>
+          <label>Tên liên kết (không bắt buộc)</label>
+          <input type="text" id="fb_defaultAffiliateTitle" placeholder="VD: Túi tote chần bông..." />
+        </div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveFbConfig()">Lưu cấu hình Facebook</button>
+        <button type="button" class="outline" onclick="scanFbMedia()">Quét thư mục & Chia lịch (Scan)</button>
+        <button type="button" class="outline" onclick="rescheduleFb()">Chia lại lịch PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Danh sách Video Facebook Reels</h2>
+      <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);display:grid;gap:8px;">
+        <div style="display:grid;gap:6px;">
+          <textarea id="fb_bulkCaption" rows="4" style="width:100%;resize:vertical;" placeholder="Nhập mô tả chung cho các video PENDING (hỗ trợ Enter xuống dòng)..."></textarea>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="button" class="outline" onclick="applyFbBulkCaption()">Áp dụng cho tất cả PENDING</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="fb_bulkAffUrl" style="flex:2;min-width:220px;" placeholder="Link Affiliate URL áp dụng hàng loạt..." />
+          <input type="text" id="fb_bulkAffTitle" style="flex:1;min-width:160px;" placeholder="Tên liên kết (tùy chọn)..." />
+          <button type="button" class="outline" onclick="applyFbBulkAffiliate()">Áp dụng link cho tất cả PENDING</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:42px;">STT</th>
+            <th style="width:170px;">Tên file video</th>
+            <th>Mô tả thước phim (Caption)</th>
+            <th style="width:220px;">Sản phẩm Affiliate</th>
+            <th style="width:190px;">Thời gian hẹn đăng</th>
+            <th style="width:110px;">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="fb_queueBody"></tbody>
+      </table>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveFbQueue()">Lưu toàn bộ danh sách Facebook</button>
+        <button type="button" class="outline" onclick="retryFbFailed()">Đưa video FAILED về PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Điều khiển Chạy Facebook Reels</h2>
+      <div class="row-actions">
+        <button type="button" class="warn" id="fb_btnDryRun" onclick="triggerFbRun(true)">Chạy thử 1 video (Dry Run)</button>
+        <button type="button" class="success" id="fb_btnRealRun" onclick="triggerFbRun(false)">Bắt đầu chạy thật Facebook</button>
+        <button type="button" class="outline" onclick="loadFbState()">Làm mới trạng thái</button>
       </div>
     </section>
   </div>
@@ -571,9 +662,12 @@
     function switchTab(tab) {
       document.getElementById('tab-shopee').style.display = tab === 'shopee' ? 'grid' : 'none';
       document.getElementById('tab-threads').style.display = tab === 'threads' ? 'grid' : 'none';
+      document.getElementById('tab-facebook').style.display = tab === 'facebook' ? 'grid' : 'none';
       document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
+      document.getElementById('tabBtnFacebook').className = tab === 'facebook' ? 'primary' : 'outline';
       if (tab === 'threads') loadThreadsState();
+      if (tab === 'facebook') loadFbState();
     }
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
@@ -769,6 +863,181 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 bài Threads (Dry Run)...' : 'Đã kích hoạt chạy thật Threads.');
       await loadThreadsState();
+    }
+
+    let fbState = { campaign: {}, queue: [], fbRunning: false };
+    let fbPollTimer = null;
+
+    function setFbStartNow30() {
+      document.getElementById('fb_startTime').value = getMinValidStartDatetimeLocal();
+    }
+
+    function renderFbWorkerState() {
+      const running = Boolean(fbState.fbRunning || (fbState.workerState && fbState.workerState.running));
+      const badge = document.getElementById('workerBadge');
+      const btnDry = document.getElementById('fb_btnDryRun');
+      const btnReal = document.getElementById('fb_btnRealRun');
+      if (running) {
+        badge.textContent = 'Trạng thái: Đang chạy Facebook...';
+        badge.style.color = 'var(--warn)';
+        if (btnDry) btnDry.disabled = true;
+        if (btnReal) btnReal.disabled = true;
+        if (!fbPollTimer) fbPollTimer = setInterval(loadFbState, 3000);
+      } else {
+        badge.textContent = 'Trạng thái: Rảnh';
+        badge.style.color = 'var(--success)';
+        if (btnDry) btnDry.disabled = false;
+        if (btnReal) btnReal.disabled = false;
+        if (fbPollTimer) { clearInterval(fbPollTimer); fbPollTimer = null; }
+      }
+    }
+
+    async function loadFbState() {
+      const res = await fetch('/api/facebook/state');
+      fbState = await res.json();
+      const c = fbState.campaign || {};
+      document.getElementById('fb_mediaInputDir').value = c.mediaInputDir || './input_videos';
+      document.getElementById('fb_publishMode').value = c.publishMode || 'schedule';
+      const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
+      document.getElementById('fb_startTime').value =
+        Number.isNaN(startMs) || startMs < Date.now() + 30 * 60 * 1000
+          ? getMinValidStartDatetimeLocal()
+          : toDatetimeLocalValue(c.startTime);
+      document.getElementById('fb_intervalMin').value = c.intervalMinutesMin ?? 60;
+      document.getElementById('fb_intervalMax').value = c.intervalMinutesMax ?? 120;
+      document.getElementById('fb_defaultAffiliateUrl').value = c.defaultAffiliateUrl || '';
+      document.getElementById('fb_defaultAffiliateTitle').value = c.defaultAffiliateTitle || '';
+      renderFbQueue();
+      renderFbWorkerState();
+    }
+
+    function renderFbQueue() {
+      const tbody = document.getElementById('fb_queueBody');
+      tbody.innerHTML = '';
+      (fbState.queue || []).forEach((job, idx) => {
+        const tr = document.createElement('tr');
+        tr.dataset.jobId = job.id;
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(job.fileName)}</strong></td>
+          <td><textarea class="fb-caption">${escapeHtml(job.caption || '')}</textarea></td>
+          <td>
+            <input type="text" class="fb-aff-url" value="${escapeHtml(job.affiliateUrl || '')}" placeholder="URL Affiliate..." style="margin-bottom:4px;" />
+            <input type="text" class="fb-aff-title" value="${escapeHtml(job.affiliateTitle || '')}" placeholder="Tên liên kết..." />
+          </td>
+          <td><input type="text" class="fb-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td>
+            <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
+            ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function saveFbConfig() {
+      const startVal = document.getElementById('fb_startTime').value;
+      const payload = {
+        mediaInputDir: document.getElementById('fb_mediaInputDir').value.trim(),
+        publishMode: document.getElementById('fb_publishMode').value,
+        startTime: startVal ? `${startVal}:00+07:00` : fbState.campaign.startTime,
+        intervalMinutesMin: Number(document.getElementById('fb_intervalMin').value),
+        intervalMinutesMax: Number(document.getElementById('fb_intervalMax').value),
+        defaultAffiliateUrl: document.getElementById('fb_defaultAffiliateUrl').value.trim(),
+        defaultAffiliateTitle: document.getElementById('fb_defaultAffiliateTitle').value.trim()
+      };
+      const res = await fetch('/api/facebook/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi Facebook: ${data.error}`);
+      showToast('Đã lưu cấu hình Facebook.');
+      await loadFbState();
+    }
+
+    async function scanFbMedia() {
+      const mediaInputDir = document.getElementById('fb_mediaInputDir').value.trim();
+      const res = await fetch('/api/facebook/scan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mediaInputDir })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi scan Facebook: ${data.error}`);
+      showToast(`Facebook: thêm ${data.addedCount} video mới (tổng ${data.totalCount}).`);
+      await loadFbState();
+    }
+
+    async function rescheduleFb() {
+      const startVal = document.getElementById('fb_startTime').value;
+      const startTime = startVal ? `${startVal}:00+07:00` : undefined;
+      const res = await fetch('/api/facebook/reschedule', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ startTime })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã chia lại lịch Facebook cho ${data.rescheduledCount} video PENDING.`);
+      await loadFbState();
+    }
+
+    async function applyFbBulkCaption() {
+      const text = document.getElementById('fb_bulkCaption').value.trim();
+      if (!text) return showToast('Vui lòng nhập mô tả chung.');
+      let count = 0;
+      document.querySelectorAll('#fb_queueBody tr').forEach((tr) => {
+        if (tr.querySelector('.badge')?.textContent?.trim() === 'PENDING') {
+          tr.querySelector('.fb-caption').value = text;
+          count += 1;
+        }
+      });
+      await saveFbQueue();
+      showToast(`Đã áp dụng và lưu mô tả cho ${count} video PENDING.`);
+    }
+
+    async function saveFbQueue() {
+      const updates = Array.from(document.querySelectorAll('#fb_queueBody tr')).map((tr) => ({
+        id: tr.dataset.jobId,
+        caption: tr.querySelector('.fb-caption').value,
+        affiliateUrl: tr.querySelector('.fb-aff-url').value.trim(),
+        affiliateTitle: tr.querySelector('.fb-aff-title').value.trim(),
+        scheduledAt: tr.querySelector('.fb-schedule').value.trim()
+      }));
+      const res = await fetch('/api/facebook/queue', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ updates })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast('Đã lưu danh sách Facebook.');
+      await loadFbState();
+    }
+
+    async function applyFbBulkAffiliate() {
+      const affiliateUrl = document.getElementById('fb_bulkAffUrl').value.trim();
+      const affiliateTitle = document.getElementById('fb_bulkAffTitle').value.trim();
+      const res = await fetch('/api/facebook/bulk-affiliate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ affiliateUrl, affiliateTitle })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã cập nhật Link Affiliate cho ${data.updatedCount} video PENDING.`);
+      await loadFbState();
+    }
+
+    async function retryFbFailed() {
+      const res = await fetch('/api/facebook/retry-failed', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã đưa ${data.resetCount} video Facebook FAILED về PENDING.`);
+      await loadFbState();
+    }
+
+    async function triggerFbRun(dryRun) {
+      if (!dryRun && !confirm('Bạn chắc chắn muốn BẮT ĐẦU CHẠY THẬT hàng đợi Facebook Reels?')) return;
+      const res = await fetch('/api/facebook/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(dryRun ? 'Đang chạy thử 1 video Facebook (Dry Run)...' : 'Đã kích hoạt chạy thật Facebook.');
+      await loadFbState();
     }
 
     loadState();
