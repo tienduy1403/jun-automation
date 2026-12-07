@@ -4,6 +4,9 @@ const { startRecording } = require('./recordShopee');
 const { runDomInspector } = require('./inspectShopeeDom');
 const { startWebServer } = require('./webServer');
 const { reconcileShopeeQueue } = require('./reconcileShopee');
+const { runThreadsDomInspector } = require('./inspectThreadsDom');
+const { buildOrSyncThreadsQueue, readThreadsQueue } = require('./threadsQueueManager');
+const { runThreadsQueue } = require('./threadsWorker');
 
 function printUsage() {
   console.log('Su dung: node src/index.js <lenh>');
@@ -14,7 +17,11 @@ function printUsage() {
   console.log('  record       Mo trinh duyet voi profile rieng va Playwright Inspector de ghi mau');
   console.log('  inspect-dom  Mo Chrome thuong (khong lag) va chup cau truc DOM qua Terminal');
   console.log('  ui           Mo Web Dashboard quan ly hang doi tai http://localhost:3456');
-  console.log('  reconcile    Doi soat trang Quan ly Video Shopee va khoi phuc job DONE ao');
+  console.log('  reconcile        Doi soat trang Quan ly Video Shopee va khoi phuc job DONE ao');
+  console.log('  inspect-threads  Mo Chrome thuong voi profile Threads de chup cau truc DOM');
+  console.log('  threads:scan     Quet mediaInputDir va chia lich vao data/threads-queue.json');
+  console.log('  threads:run      Chay cac job Threads PENDING (--dry-run, --limit <n>)');
+  console.log('  threads:status   Xem thong ke hang doi Threads');
 }
 
 async function handleScan() {
@@ -104,6 +111,27 @@ async function main() {
     case 'reconcile':
       await reconcileShopeeQueue();
       break;
+    case 'inspect-threads':
+      await runThreadsDomInspector();
+      break;
+    case 'threads:scan': {
+      const res = await buildOrSyncThreadsQueue();
+      console.log(`[threads:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);
+      break;
+    }
+    case 'threads:status': {
+      const q = await readThreadsQueue();
+      const c = { PENDING: 0, DONE: 0, FAILED: 0 };
+      q.forEach((j) => { c[j.status] = (c[j.status] || 0) + 1; });
+      console.log(`[threads:status] Tong: ${q.length} | PENDING: ${c.PENDING} | DONE: ${c.DONE} | FAILED: ${c.FAILED}`);
+      break;
+    }
+    case 'threads:run': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     default:
       printUsage();
       if (command && command !== '--help' && command !== '-h') {

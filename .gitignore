@@ -9,3 +9,4 @@ archive/
 *.m4v
 *.avi
 .DS_Store
+data/threads-queue.json

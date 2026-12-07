@@ -11,7 +11,15 @@
     "record": "node src/index.js record",
     "inspect-dom": "node src/index.js inspect-dom",
     "ui": "node src/index.js ui",
-    "reconcile": "node src/index.js reconcile"
+    "reconcile": "node src/index.js reconcile",
+    "inspect-threads": "node src/index.js inspect-threads",
+    "threads:scan": "node src/index.js threads:scan",
+    "threads:run": "node src/index.js threads:run",
+    "threads:run:dry": "node src/index.js threads:run --dry-run --limit 1",
+    "threads:status": "node src/index.js threads:status",
+    "ui:service:install": "bash scripts/install-macos-service.sh",
+    "ui:service:restart": "launchctl unload ~/Library/LaunchAgents/com.jun.automation.ui.plist 2>/dev/null || true; launchctl load ~/Library/LaunchAgents/com.jun.automation.ui.plist",
+    "ui:service:stop": "launchctl unload ~/Library/LaunchAgents/com.jun.automation.ui.plist"
   },
   "dependencies": {
     "playwright": "^1.49.0"

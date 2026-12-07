@@ -13,6 +13,18 @@ const {
   resetFailedToPending
 } = require('./queueManager');
 const { runShopeeQueue, LOGS_DIR } = require('./shopeeWorker');
+const {
+  resolveMediaInputDir,
+  loadThreadsConfig,
+  saveThreadsConfig,
+  readThreadsQueue,
+  buildOrSyncThreadsQueue,
+  updateThreadsJobsBulk,
+  reschedulePendingThreadsJobs,
+  resetFailedThreadsToPending,
+  bulkUpdateThreadsCommunity
+} = require('./threadsQueueManager');
+const { runThreadsQueue } = require('./threadsWorker');
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -158,6 +170,100 @@ async function handleRequest(req, res) {
         .finally(() => {
           workerState.running = false;
         });
+
+      sendJson(res, 202, { ok: true, workerState });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/threads/state') {
+      const [campaign, queue, screenshots] = await Promise.all([
+        loadThreadsConfig(),
+        readThreadsQueue(),
+        listRecentScreenshots()
+      ]);
+      const threadsRunning = Boolean(
+        workerState.running && String(workerState.mode || '').includes('THREADS')
+      );
+      sendJson(res, 200, { campaign, queue, workerState, threadsRunning, screenshots });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/config') {
+      const body = await readJsonBody(req);
+      if (typeof body.mediaInputDir === 'string' && body.mediaInputDir.trim()) {
+        try {
+          resolveMediaInputDir(body.mediaInputDir);
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const updated = await saveThreadsConfig(body);
+      sendJson(res, 200, { ok: true, campaign: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/scan') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      if (typeof body.mediaInputDir === 'string') {
+        try {
+          resolveMediaInputDir(body.mediaInputDir);
+          await saveThreadsConfig({ mediaInputDir: body.mediaInputDir.trim() });
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const result = await buildOrSyncThreadsQueue();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/queue') {
+      const body = await readJsonBody(req);
+      const queue = await updateThreadsJobsBulk(Array.isArray(body.updates) ? body.updates : []);
+      sendJson(res, 200, { ok: true, queue });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/reschedule') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await reschedulePendingThreadsJobs(body.startTime);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/retry-failed') {
+      const result = await resetFailedThreadsToPending();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/bulk-community') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await bulkUpdateThreadsCommunity(body.community);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/run') {
+      if (workerState.running) {
+        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const dryRun = Boolean(body.dryRun);
+      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
+
+      workerState.running = true;
+      workerState.mode = dryRun ? 'THREADS DRY-RUN' : 'THREADS REAL';
+      workerState.startedAt = new Date().toISOString();
+      workerState.lastError = null;
+
+      runThreadsQueue({ dryRun, limit })
+        .then((result) => { workerState.lastResult = result; })
+        .catch((err) => { workerState.lastError = err.message; })
+        .finally(() => { workerState.running = false; });
 
       sendJson(res, 202, { ok: true, workerState });
       return;

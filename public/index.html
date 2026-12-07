@@ -100,11 +100,17 @@
 </head>
 <body>
   <header>
-    <h1>Shopee Video Automation Dashboard</h1>
+    <div style="display:flex;align-items:center;gap:18px;">
+      <h1>Jun Automation Dashboard</h1>
+      <div style="display:flex;gap:6px;">
+        <button type="button" id="tabBtnShopee" class="primary" onclick="switchTab('shopee')">Shopee Video</button>
+        <button type="button" id="tabBtnThreads" class="outline" onclick="switchTab('threads')">Threads</button>
+      </div>
+    </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
   </header>
 
-  <div class="container">
+  <div id="tab-shopee" class="container">
     <!-- 1. Cấu hình chiến dịch & Quy tắc sản phẩm -->
     <section class="card">
       <h2>1. Cấu hình Chiến dịch & Quy tắc Sản phẩm</h2>
@@ -215,6 +221,92 @@
       <div style="margin-top:12px;">
         <label>Ảnh chụp kiểm tra / lỗi mới nhất trong logs/</label>
         <div class="shots" id="screenshotList"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- TAB THREADS (ĐỘC LẬP HOÀN TOÀN) -->
+  <div id="tab-threads" class="container" style="display:none;">
+    <section class="card">
+      <h2>1. Cấu hình Chiến dịch Threads</h2>
+      <div class="grid-2">
+        <div>
+          <label>Thư mục chứa ảnh/video Threads (mediaInputDir)</label>
+          <input type="text" id="t_mediaInputDir" placeholder="/Users/phantienduy/Desktop/threads-media" />
+        </div>
+        <div>
+          <label>Chế độ đăng (publishMode)</label>
+          <select id="t_publishMode">
+            <option value="schedule">Lên lịch đăng (schedule)</option>
+            <option value="now">Đăng ngay (now)</option>
+          </select>
+        </div>
+        <div>
+          <label>Thời gian bắt đầu (startTime)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="datetime-local" id="t_startTime" style="flex:1;" />
+            <button type="button" class="outline" style="white-space:nowrap;padding:8px 10px;" onclick="setThreadsStartNow30()">Hiện tại + 30p</button>
+          </div>
+        </div>
+        <div>
+          <label>Giãn cách tối thiểu / tối đa (phút)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" id="t_intervalMin" min="1" />
+            <input type="number" id="t_intervalMax" min="1" />
+          </div>
+        </div>
+        <div>
+          <label>Cộng đồng / Chủ đề (tùy chọn)</label>
+          <input type="text" id="t_defaultCommunity" placeholder="VD: Thời trang, Túi xách..." />
+        </div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveThreadsConfig()">Lưu cấu hình Threads</button>
+        <button type="button" class="outline" onclick="scanThreadsMedia()">Quét thư mục & Chia lịch (Scan)</button>
+        <button type="button" class="outline" onclick="rescheduleThreads()">Chia lại lịch PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Danh sách Bài đăng Threads (Tối đa 500 ký tự)</h2>
+      <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);display:grid;gap:8px;">
+        <div style="display:grid;gap:6px;">
+          <textarea id="t_bulkCaption" rows="4" maxlength="500" style="width:100%;resize:vertical;" placeholder="Nhập nội dung chung cho các bài PENDING (hỗ trợ nhấn Enter xuống dòng, tối đa 500 ký tự)..." oninput="const c=this.value.length;const el=document.getElementById('t_bulkCaptionCount');el.textContent=c+'/500';el.style.color=c>500?'var(--danger)':'var(--muted)';"></textarea>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span id="t_bulkCaptionCount" style="font-size:12px;color:var(--muted);">0/500</span>
+            <button type="button" class="outline" onclick="applyThreadsBulkCaption()">Áp dụng cho tất cả PENDING</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="t_bulkCommunity" style="flex:1;min-width:240px;" placeholder="Nhập tên Cộng đồng áp dụng hàng loạt..." />
+          <button type="button" class="outline" onclick="applyThreadsBulkCommunity()">Áp dụng cộng đồng cho tất cả PENDING</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:42px;">STT</th>
+            <th style="width:170px;">Tên file & Loại</th>
+            <th>Nội dung bài viết (≤ 500 ký tự)</th>
+            <th style="width:150px;">Cộng đồng</th>
+            <th style="width:190px;">Thời gian hẹn đăng</th>
+            <th style="width:110px;">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="t_queueBody"></tbody>
+      </table>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveThreadsQueue()">Lưu toàn bộ danh sách Threads</button>
+        <button type="button" class="outline" onclick="retryThreadsFailed()">Đưa bài FAILED về PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Điều khiển Chạy Threads</h2>
+      <div class="row-actions">
+        <button type="button" class="warn" id="t_btnDryRun" onclick="triggerThreadsRun(true)">Chạy thử 1 bài (Dry Run)</button>
+        <button type="button" class="success" id="t_btnRealRun" onclick="triggerThreadsRun(false)">Bắt đầu chạy thật Threads</button>
+        <button type="button" class="outline" onclick="loadThreadsState()">Làm mới trạng thái</button>
       </div>
     </section>
   </div>
@@ -474,6 +566,209 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 video (Dry Run)...' : 'Đã kích hoạt chạy thật hàng đợi.');
       await loadState();
+    }
+
+    function switchTab(tab) {
+      document.getElementById('tab-shopee').style.display = tab === 'shopee' ? 'grid' : 'none';
+      document.getElementById('tab-threads').style.display = tab === 'threads' ? 'grid' : 'none';
+      document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
+      document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
+      if (tab === 'threads') loadThreadsState();
+    }
+
+    let tState = { campaign: {}, queue: [], threadsRunning: false };
+    let threadsPollTimer = null;
+
+    function setThreadsStartNow30() {
+      document.getElementById('t_startTime').value = getMinValidStartDatetimeLocal();
+    }
+
+    function renderThreadsWorkerState() {
+      const running = Boolean(tState.threadsRunning || (tState.workerState && tState.workerState.running));
+      const badge = document.getElementById('workerBadge');
+      const btnDry = document.getElementById('t_btnDryRun');
+      const btnReal = document.getElementById('t_btnRealRun');
+      if (running) {
+        badge.textContent = 'Trạng thái: Đang chạy Threads...';
+        badge.style.color = 'var(--warn)';
+        if (btnDry) btnDry.disabled = true;
+        if (btnReal) btnReal.disabled = true;
+        if (!threadsPollTimer) {
+          threadsPollTimer = setInterval(loadThreadsState, 3000);
+        }
+      } else {
+        badge.textContent = 'Trạng thái: Rảnh';
+        badge.style.color = 'var(--success)';
+        if (btnDry) btnDry.disabled = false;
+        if (btnReal) btnReal.disabled = false;
+        if (threadsPollTimer) {
+          clearInterval(threadsPollTimer);
+          threadsPollTimer = null;
+        }
+      }
+    }
+
+    async function loadThreadsState() {
+      const res = await fetch('/api/threads/state');
+      tState = await res.json();
+      const c = tState.campaign || {};
+      document.getElementById('t_mediaInputDir').value = c.mediaInputDir || './input_videos';
+      document.getElementById('t_publishMode').value = c.publishMode || 'schedule';
+      const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
+      document.getElementById('t_startTime').value =
+        Number.isNaN(startMs) || startMs < Date.now() + 30 * 60 * 1000
+          ? getMinValidStartDatetimeLocal()
+          : toDatetimeLocalValue(c.startTime);
+      document.getElementById('t_intervalMin').value = c.intervalMinutesMin ?? 60;
+      document.getElementById('t_intervalMax').value = c.intervalMinutesMax ?? 120;
+      document.getElementById('t_defaultCommunity').value = c.defaultCommunity || '';
+      const bulkCommEl = document.getElementById('t_bulkCommunity');
+      if (bulkCommEl && !bulkCommEl.value.trim() && c.defaultCommunity) {
+        bulkCommEl.value = c.defaultCommunity;
+      }
+      renderThreadsQueue();
+      renderThreadsWorkerState();
+    }
+
+    function renderThreadsQueue() {
+      const tbody = document.getElementById('t_queueBody');
+      tbody.innerHTML = '';
+      (tState.queue || []).forEach((job, idx) => {
+        const tr = document.createElement('tr');
+        tr.dataset.jobId = job.id;
+        const cap = job.caption || '';
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(job.fileName)}</strong><div style="font-size:11px;color:var(--muted);">${escapeHtml(job.mediaType || '')}</div></td>
+          <td>
+            <textarea class="t-caption" maxlength="500" oninput="this.nextElementSibling.textContent=this.value.length+'/500'">${escapeHtml(cap)}</textarea>
+            <div style="font-size:11px;color:var(--muted);text-align:right;">${cap.length}/500</div>
+          </td>
+          <td><input type="text" class="t-community" value="${escapeHtml(job.community || '')}" placeholder="Để trống nếu không gắn" /></td>
+          <td><input type="text" class="t-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td>
+            <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
+            ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function saveThreadsConfig() {
+      const startVal = document.getElementById('t_startTime').value;
+      const payload = {
+        mediaInputDir: document.getElementById('t_mediaInputDir').value.trim(),
+        publishMode: document.getElementById('t_publishMode').value,
+        startTime: startVal ? `${startVal}:00+07:00` : tState.campaign.startTime,
+        intervalMinutesMin: Number(document.getElementById('t_intervalMin').value),
+        intervalMinutesMax: Number(document.getElementById('t_intervalMax').value),
+        defaultCommunity: document.getElementById('t_defaultCommunity').value.trim()
+      };
+      const res = await fetch('/api/threads/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi Threads: ${data.error}`);
+      showToast('Đã lưu cấu hình Threads.');
+      await loadThreadsState();
+    }
+
+    async function scanThreadsMedia() {
+      const mediaInputDir = document.getElementById('t_mediaInputDir').value.trim();
+      const res = await fetch('/api/threads/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaInputDir })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi scan Threads: ${data.error}`);
+      showToast(`Threads: thêm ${data.addedCount} file mới (tổng ${data.totalCount}).`);
+      await loadThreadsState();
+    }
+
+    async function rescheduleThreads() {
+      const startVal = document.getElementById('t_startTime').value;
+      const startTime = startVal ? `${startVal}:00+07:00` : undefined;
+      const res = await fetch('/api/threads/reschedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startTime })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã chia lại lịch Threads cho ${data.rescheduledCount} bài PENDING.`);
+      await loadThreadsState();
+    }
+
+    async function applyThreadsBulkCaption() {
+      const text = document.getElementById('t_bulkCaption').value.trim().slice(0, 500);
+      if (!text) return showToast('Vui lòng nhập nội dung chung.');
+      let count = 0;
+      document.querySelectorAll('#t_queueBody tr').forEach((tr) => {
+        if (tr.querySelector('.badge')?.textContent?.trim() === 'PENDING') {
+          const ta = tr.querySelector('.t-caption');
+          ta.value = text;
+          ta.nextElementSibling.textContent = `${text.length}/500`;
+          count += 1;
+        }
+      });
+      await saveThreadsQueue();
+      showToast(`Đã áp dụng và lưu nội dung cho ${count} bài PENDING.`);
+    }
+
+    async function applyThreadsBulkCommunity() {
+      const community = document.getElementById('t_bulkCommunity').value.trim();
+      const res = await fetch('/api/threads/bulk-community', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ community })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã cập nhật cộng đồng "${data.community || '(trống)'}" cho ${data.updatedCount} bài PENDING.`);
+      await loadThreadsState();
+    }
+
+    async function saveThreadsQueue() {
+      const updates = Array.from(document.querySelectorAll('#t_queueBody tr')).map((tr) => ({
+        id: tr.dataset.jobId,
+        caption: tr.querySelector('.t-caption').value,
+        community: tr.querySelector('.t-community').value.trim(),
+        scheduledAt: tr.querySelector('.t-schedule').value.trim()
+      }));
+      const res = await fetch('/api/threads/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updates })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast('Đã lưu danh sách Threads.');
+      await loadThreadsState();
+    }
+
+    async function retryThreadsFailed() {
+      const res = await fetch('/api/threads/retry-failed', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã đưa ${data.resetCount} bài Threads FAILED về PENDING.`);
+      await loadThreadsState();
+    }
+
+    async function triggerThreadsRun(dryRun) {
+      if (!dryRun && !confirm('Bạn chắc chắn muốn BẮT ĐẦU CHẠY THẬT hàng đợi Threads?')) return;
+      const res = await fetch('/api/threads/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(dryRun ? 'Đang chạy thử 1 bài Threads (Dry Run)...' : 'Đã kích hoạt chạy thật Threads.');
+      await loadThreadsState();
     }
 
     loadState();
