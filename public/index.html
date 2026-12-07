@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shopee Video Automation Dashboard</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --card: #ffffff;
+      --border: #e2e5ea;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #ee4d2d;
+      --primary-hover: #d73211;
+      --secondary: #374151;
+      --success: #059669;
+      --warn: #d97706;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    header h1 { margin: 0; font-size: 18px; color: var(--primary); }
+    .container { max-width: 1240px; margin: 20px auto; padding: 0 16px 40px; display: grid; gap: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 14px; font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], input[type="number"], input[type="datetime-local"], select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    textarea { resize: vertical; min-height: 54px; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--secondary);
+      color: #fff;
+    }
+    button.primary { background: var(--primary); }
+    button.primary:hover { background: var(--primary-hover); }
+    button.success { background: var(--success); }
+    button.warn { background: var(--warn); }
+    button.outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .tag {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #fff1ee; color: var(--primary); border: 1px solid #fecaca;
+      padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .tag button { background: none; color: var(--primary); padding: 0 2px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { border: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #f9fafb; font-weight: 600; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    }
+    .badge.PENDING { background: #fef3c7; color: #92400e; }
+    .badge.DONE { background: #d1fae5; color: #065f46; }
+    .badge.FAILED { background: #fee2e2; color: #991b1b; }
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; background: #111827; color: #fff;
+      padding: 10px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 50;
+    }
+    .shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .shots a { font-size: 12px; color: var(--primary); text-decoration: none; border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Shopee Video Automation Dashboard</h1>
+    <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
+  </header>
+
+  <div class="container">
+    <!-- 1. Cấu hình chiến dịch & Quy tắc sản phẩm -->
+    <section class="card">
+      <h2>1. Cấu hình Chiến dịch & Quy tắc Sản phẩm</h2>
+      <div class="grid-2">
+        <div>
+          <label>URL trang upload Shopee</label>
+          <input type="text" id="shopeeUploadUrl" />
+        </div>
+        <div>
+          <label>Thư mục chứa video nguồn trên macOS (videoInputDir)</label>
+          <input type="text" id="videoInputDir" placeholder="/Users/phantienduy/Desktop/ten-thu-muc-video" />
+          <div id="videoInputDirHint" style="font-size:11px;color:var(--muted);margin-top:3px;"></div>
+        </div>
+        <div>
+          <label>Thời gian bắt đầu (startTime)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="datetime-local" id="startTime" style="flex:1;" />
+            <button type="button" class="outline" style="white-space:nowrap;padding:8px 10px;" onclick="setStartTimeNowPlus30()">Hiện tại + 30p</button>
+          </div>
+          <div id="startTimeAutoHint" style="font-size:11px;color:var(--success);margin-top:3px;"></div>
+        </div>
+        <div>
+          <label>Giãn cách tối thiểu (phút)</label>
+          <input type="number" id="intervalMinutesMin" min="1" />
+        </div>
+        <div>
+          <label>Giãn cách tối đa (phút)</label>
+          <input type="number" id="intervalMinutesMax" min="1" />
+        </div>
+        <div>
+          <label>Độ lệch ngẫu nhiên Jitter (± phút)</label>
+          <input type="number" id="jitterMinutesMax" min="0" />
+        </div>
+        <div>
+          <label>Quy tắc chọn sản phẩm (productMatchMode)</label>
+          <select id="productMatchMode">
+            <option value="first">Chọn kết quả đầu tiên khớp từ khóa (first)</option>
+            <option value="exact">Chỉ chọn dòng khớp chính xác tên/mã (exact)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);">
+          <input type="checkbox" id="keepSourceFiles" checked />
+          Giữ nguyên video gốc trong thư mục nguồn sau khi đăng xong (khuyên dùng cho Google Drive)
+        </label>
+      </div>
+
+      <div style="margin-top:12px;">
+        <label>Danh sách sản phẩm cố định (fixedProducts)</label>
+        <div style="display:flex;gap:8px;max-width:480px;">
+          <input type="text" id="newProductInput" placeholder="Nhập tên hoặc mã SKU sản phẩm..." />
+          <button type="button" class="outline" onclick="addProduct()">+ Thêm</button>
+        </div>
+        <div class="tag-list" id="productTags"></div>
+      </div>
+
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveCampaign()">Lưu cấu hình</button>
+        <button type="button" class="outline" onclick="scanVideos()">Quét thư mục & Chia lại lịch (Scan)</button>
+        <button type="button" class="outline" onclick="reschedulePending()">Chia lại lịch các video PENDING</button>
+      </div>
+    </section>
+
+    <!-- 2. Danh sách Video & Soạn Tiêu đề -->
+    <section class="card">
+      <h2>2. Danh sách Video & Soạn Tiêu đề (Caption)</h2>
+      <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);">
+        <label>Điền tiêu đề hàng loạt cho tất cả video PENDING</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="bulkCaptionInput" style="flex:1;min-width:260px;" placeholder="Nhập mẫu tiêu đề chung..." />
+          <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+            <input type="checkbox" id="bulkAutoNumber" /> Tự đánh số (#1, #2...)
+          </label>
+          <button type="button" class="outline" onclick="applyBulkCaption()">Áp dụng cho tất cả video PENDING</button>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:42px;">STT</th>
+            <th style="width:180px;">Tên file video</th>
+            <th>Tiêu đề (Caption)</th>
+            <th style="width:190px;">Thời gian hẹn đăng</th>
+            <th style="width:160px;">Sản phẩm</th>
+            <th style="width:110px;">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="queueBody"></tbody>
+      </table>
+
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
+        <button type="button" class="outline" onclick="retryFailedJobs()">Đưa video FAILED về PENDING</button>
+      </div>
+    </section>
+
+    <!-- 3. Điều khiển chạy & Giám sát -->
+    <section class="card">
+      <h2>3. Điều khiển Chạy & Giám sát</h2>
+      <div class="row-actions">
+        <button type="button" class="warn" id="btnDryRun" onclick="triggerRun(true)">Chạy thử 1 video (Dry Run)</button>
+        <button type="button" class="success" id="btnRealRun" onclick="triggerRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
+        <button type="button" class="outline" onclick="loadState()">Làm mới trạng thái</button>
+      </div>
+      <div style="margin-top:12px;">
+        <label>Ảnh chụp kiểm tra / lỗi mới nhất trong logs/</label>
+        <div class="shots" id="screenshotList"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let state = { campaign: {}, queue: [], workerState: {}, screenshots: [] };
+    let fixedProducts = [];
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 3200);
+    }
+
+    function toDatetimeLocalValue(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function renderProducts() {
+      const container = document.getElementById('productTags');
+      container.innerHTML = '';
+      fixedProducts.forEach((p, idx) => {
+        const span = document.createElement('span');
+        span.className = 'tag';
+        span.innerHTML = `${escapeHtml(p)} <button type="button" onclick="removeProduct(${idx})">&times;</button>`;
+        container.appendChild(span);
+      });
+    }
+
+    function addProduct() {
+      const input = document.getElementById('newProductInput');
+      const val = input.value.trim();
+      if (!val) return;
+      if (!fixedProducts.includes(val)) fixedProducts.push(val);
+      input.value = '';
+      renderProducts();
+    }
+
+    function removeProduct(idx) {
+      fixedProducts.splice(idx, 1);
+      renderProducts();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderQueue() {
+      const tbody = document.getElementById('queueBody');
+      tbody.innerHTML = '';
+      state.queue.forEach((job, idx) => {
+        const tr = document.createElement('tr');
+        tr.dataset.jobId = job.id;
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(job.fileName)}</strong></td>
+          <td><textarea class="job-caption">${escapeHtml(job.caption)}</textarea></td>
+          <td><input type="text" class="job-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td>${escapeHtml((job.fixedProducts || []).join(', '))}</td>
+          <td>
+            <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
+            ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderScreenshots() {
+      const el = document.getElementById('screenshotList');
+      if (!state.screenshots || state.screenshots.length === 0) {
+        el.innerHTML = '<span style="font-size:12px;color:var(--muted);">Chưa có ảnh chụp nào.</span>';
+        return;
+      }
+      el.innerHTML = state.screenshots
+        .map((name) => `<a href="/logs/${encodeURIComponent(name)}" target="_blank">${escapeHtml(name)}</a>`)
+        .join('');
+    }
+
+    function renderWorkerState() {
+      const ws = state.workerState || {};
+      const badge = document.getElementById('workerBadge');
+      const btnDry = document.getElementById('btnDryRun');
+      const btnReal = document.getElementById('btnRealRun');
+      if (ws.running) {
+        badge.textContent = `Trạng thái: ĐANG CHẠY (${ws.mode})`;
+        badge.style.color = 'var(--warn)';
+        btnDry.disabled = true;
+        btnReal.disabled = true;
+      } else {
+        badge.textContent = 'Trạng thái: Rảnh';
+        badge.style.color = 'var(--success)';
+        btnDry.disabled = false;
+        btnReal.disabled = false;
+      }
+    }
+
+    function getMinValidStartDatetimeLocal() {
+      const fiveMinMs = 5 * 60 * 1000;
+      const ms = Math.ceil((Date.now() + 30 * 60 * 1000) / fiveMinMs) * fiveMinMs;
+      return toDatetimeLocalValue(new Date(ms).toISOString());
+    }
+
+    function setStartTimeNowPlus30() {
+      document.getElementById('startTime').value = getMinValidStartDatetimeLocal();
+      document.getElementById('startTimeAutoHint').textContent = 'Đã cập nhật theo giờ hiện tại (+30 phút).';
+    }
+
+    async function reschedulePending() {
+      const startVal = document.getElementById('startTime').value;
+      const startTime = startVal ? `${startVal}:00+07:00` : undefined;
+      const res = await fetch('/api/reschedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startTime })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi chia lại lịch: ${data.error}`);
+      showToast(`Đã chia lại lịch cho ${data.rescheduledCount} video PENDING.`);
+      await loadState();
+    }
+
+    async function loadState() {
+      const res = await fetch('/api/state');
+      state = await res.json();
+      const c = state.campaign || {};
+      document.getElementById('shopeeUploadUrl').value = c.shopeeUploadUrl || '';
+      document.getElementById('videoInputDir').value = c.videoInputDir || './input_videos';
+      document.getElementById('videoInputDirHint').textContent = `Đang cấu hình: ${c.videoInputDir || './input_videos'}`;
+
+      const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
+      const minThresholdMs = Date.now() + 30 * 60 * 1000;
+      if (Number.isNaN(startMs) || startMs < minThresholdMs) {
+        document.getElementById('startTime').value = getMinValidStartDatetimeLocal();
+        document.getElementById('startTimeAutoHint').textContent = 'Đã tự cập nhật theo giờ hiện tại (+30 phút)';
+      } else {
+        document.getElementById('startTime').value = toDatetimeLocalValue(c.startTime);
+        document.getElementById('startTimeAutoHint').textContent = '';
+      }
+      document.getElementById('intervalMinutesMin').value = c.intervalMinutesMin ?? 60;
+      document.getElementById('intervalMinutesMax').value = c.intervalMinutesMax ?? 120;
+      document.getElementById('jitterMinutesMax').value = c.jitterMinutesMax ?? 8;
+      document.getElementById('productMatchMode').value = c.productMatchMode || 'first';
+      document.getElementById('keepSourceFiles').checked = c.keepSourceFiles !== false;
+      fixedProducts = Array.isArray(c.fixedProducts) ? [...c.fixedProducts] : [];
+      renderProducts();
+      renderQueue();
+      renderScreenshots();
+      renderWorkerState();
+    }
+
+    async function saveCampaign() {
+      const startVal = document.getElementById('startTime').value;
+      const payload = {
+        shopeeUploadUrl: document.getElementById('shopeeUploadUrl').value.trim(),
+        videoInputDir: document.getElementById('videoInputDir').value.trim(),
+        startTime: startVal ? `${startVal}:00+07:00` : state.campaign.startTime,
+        intervalMinutesMin: Number(document.getElementById('intervalMinutesMin').value),
+        intervalMinutesMax: Number(document.getElementById('intervalMinutesMax').value),
+        jitterMinutesMax: Number(document.getElementById('jitterMinutesMax').value),
+        productMatchMode: document.getElementById('productMatchMode').value,
+        keepSourceFiles: document.getElementById('keepSourceFiles').checked,
+        fixedProducts
+      };
+      const res = await fetch('/api/campaign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast('Đã lưu cấu hình chiến dịch.');
+      await loadState();
+    }
+
+    async function scanVideos() {
+      const videoInputDir = document.getElementById('videoInputDir').value.trim();
+      const res = await fetch('/api/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoInputDir })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi scan: ${data.error}`);
+      const scannedPath = data.videoInputDir || videoInputDir || './input_videos';
+      if (data.addedCount === 0 && data.emptyHint) {
+        showToast(`Đã quét ${scannedPath}: ${data.emptyHint}`);
+      } else {
+        showToast(`Đã quét ${scannedPath}: thêm ${data.addedCount} video mới (tổng ${data.totalCount}).`);
+      }
+      await loadState();
+    }
+
+    function applyBulkCaption() {
+      const base = document.getElementById('bulkCaptionInput').value.trim();
+      if (!base) return showToast('Vui lòng nhập mẫu tiêu đề chung.');
+      const autoNum = document.getElementById('bulkAutoNumber').checked;
+      let counter = 0;
+      document.querySelectorAll('#queueBody tr').forEach((tr) => {
+        const status = tr.querySelector('.badge')?.textContent?.trim();
+        if (status === 'PENDING') {
+          counter += 1;
+          tr.querySelector('.job-caption').value = autoNum ? `${base} #${counter}` : base;
+        }
+      });
+      showToast(`Đã áp dụng tiêu đề cho ${counter} video PENDING. Nhớ bấm "Lưu toàn bộ thay đổi danh sách".`);
+    }
+
+    async function saveQueueChanges() {
+      const updates = Array.from(document.querySelectorAll('#queueBody tr')).map((tr) => ({
+        id: tr.dataset.jobId,
+        caption: tr.querySelector('.job-caption').value,
+        scheduledAt: tr.querySelector('.job-schedule').value.trim(),
+        fixedProducts
+      }));
+      const res = await fetch('/api/queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ updates })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi lưu danh sách: ${data.error}`);
+      showToast('Đã lưu toàn bộ thay đổi vào data/queue.json.');
+      await loadState();
+    }
+
+    async function retryFailedJobs() {
+      const res = await fetch('/api/retry-failed', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã đưa ${data.resetCount} video FAILED về PENDING.`);
+      await loadState();
+    }
+
+    async function triggerRun(dryRun) {
+      if (!dryRun) {
+        const ok = confirm('Bạn chắc chắn muốn BẮT ĐẦU CHẠY THẬT hàng đợi lên Shopee?');
+        if (!ok) return;
+      }
+      const res = await fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(dryRun ? 'Đang chạy thử 1 video (Dry Run)...' : 'Đã kích hoạt chạy thật hàng đợi.');
+      await loadState();
+    }
+
+    loadState();
+    setInterval(() => {
+      if (state.workerState && state.workerState.running) loadState();
+    }, 3000);
+  </script>
+</body>
+</html>

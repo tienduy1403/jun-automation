@@ -1,0 +1,212 @@
+const http = require('http');
+const fs = require('fs/promises');
+const path = require('path');
+const {
+  ROOT_DIR,
+  loadCampaignConfig,
+  saveCampaignConfig,
+  readQueue,
+  resolveVideoInputDir,
+  buildOrSyncQueue,
+  updateJobsBulk,
+  reschedulePendingJobs,
+  resetFailedToPending
+} = require('./queueManager');
+const { runShopeeQueue, LOGS_DIR } = require('./shopeeWorker');
+
+const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
+const DEFAULT_PORT = 3456;
+
+const workerState = {
+  running: false,
+  mode: null,
+  startedAt: null,
+  lastResult: null,
+  lastError: null
+};
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+async function readJsonBody(req) {
+  const chunks = [];
+  for await (const chunk of req) {
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  return raw ? JSON.parse(raw) : {};
+}
+
+async function listRecentScreenshots() {
+  try {
+    const entries = await fs.readdir(LOGS_DIR, { withFileTypes: true });
+    const pngs = [];
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.png')) {
+        const stat = await fs.stat(path.join(LOGS_DIR, entry.name));
+        pngs.push({ name: entry.name, mtimeMs: stat.mtimeMs });
+      }
+    }
+    pngs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return pngs.slice(0, 20).map((p) => p.name);
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    return [];
+  }
+}
+
+async function handleRequest(req, res) {
+  const urlPath = (req.url || '/').split('?')[0];
+
+  try {
+    if (req.method === 'GET' && urlPath === '/') {
+      const html = await fs.readFile(PUBLIC_HTML, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/state') {
+      const [campaign, queue, screenshots] = await Promise.all([
+        loadCampaignConfig(),
+        readQueue(),
+        listRecentScreenshots()
+      ]);
+      sendJson(res, 200, { campaign, queue, workerState, screenshots });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/campaign') {
+      const body = await readJsonBody(req);
+      if (typeof body.videoInputDir === 'string' && body.videoInputDir.trim()) {
+        try {
+          resolveVideoInputDir(body.videoInputDir);
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const updated = await saveCampaignConfig(body);
+      sendJson(res, 200, { ok: true, campaign: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/scan') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      if (typeof body.videoInputDir === 'string') {
+        try {
+          resolveVideoInputDir(body.videoInputDir);
+          await saveCampaignConfig({ videoInputDir: body.videoInputDir.trim() });
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      try {
+        const result = await buildOrSyncQueue();
+        sendJson(res, 200, { ok: true, ...result });
+      } catch (scanErr) {
+        sendJson(res, 400, { error: scanErr.message });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/queue') {
+      const body = await readJsonBody(req);
+      const queue = await updateJobsBulk(Array.isArray(body.updates) ? body.updates : []);
+      sendJson(res, 200, { ok: true, queue });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/reschedule') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await reschedulePendingJobs(body.startTime);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/retry-failed') {
+      const result = await resetFailedToPending();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/run') {
+      if (workerState.running) {
+        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+        return;
+      }
+
+      const body = await readJsonBody(req);
+      const dryRun = Boolean(body.dryRun);
+      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
+
+      workerState.running = true;
+      workerState.mode = dryRun ? 'DRY-RUN' : 'REAL';
+      workerState.startedAt = new Date().toISOString();
+      workerState.lastError = null;
+
+      runShopeeQueue({ dryRun, limit })
+        .then((result) => {
+          workerState.lastResult = result;
+        })
+        .catch((err) => {
+          workerState.lastError = err.message;
+        })
+        .finally(() => {
+          workerState.running = false;
+        });
+
+      sendJson(res, 202, { ok: true, workerState });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath.startsWith('/logs/')) {
+      const fileName = path.basename(urlPath);
+      if (!fileName.toLowerCase().endsWith('.png')) {
+        sendJson(res, 403, { error: 'Chi ho tro xem file anh PNG trong logs/.' });
+        return;
+      }
+      const filePath = path.join(LOGS_DIR, fileName);
+      const buf = await fs.readFile(filePath);
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      res.end(buf);
+      return;
+    }
+
+    sendJson(res, 404, { error: 'Khong tim thay endpoint.' });
+  } catch (err) {
+    sendJson(res, 500, { error: err.message });
+  }
+}
+
+function startWebServer(port = DEFAULT_PORT) {
+  const server = http.createServer(handleRequest);
+  return new Promise((resolve, reject) => {
+    server.on('error', (err) => {
+      if (err.code === 'EADDRINUSE') {
+        reject(new Error(`Cong ${port} dang bi tien trinh khac chiem dung.`));
+      } else {
+        reject(err);
+      }
+    });
+    server.listen(port, '127.0.0.1', () => {
+      console.log(`[ui] Web Dashboard dang chay tai: http://localhost:${port}`);
+      resolve(server);
+    });
+  });
+}
+
+if (require.main === module) {
+  startWebServer().catch((err) => {
+    console.error(`[ui] Loi: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  DEFAULT_PORT,
+  startWebServer
+};

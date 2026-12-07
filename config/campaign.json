@@ -1,0 +1,17 @@
+{
+  "startTime": "2026-12-06T22:30:00+07:00",
+  "intervalMinutesMin": 60,
+  "intervalMinutesMax": 120,
+  "jitterMinutesMax": 8,
+  "fixedProducts": [
+    "T45"
+  ],
+  "defaultCaption": "Sản phẩm chất lượng, bấm vào giỏ hàng để xem chi tiết nhé!",
+  "shopeeUploadUrl": "https://banhang.shopee.vn/creator-center/video-upload/upload",
+  "videoInputDir": "/Users/phantienduy/Library/CloudStorage/GoogleDrive-tienduy1403@gmail.com/Drive của tôi/WorkSpace/Upvideo shopee/sau-khi-dong-wm",
+  "uploadTimeoutMs": 180000,
+  "keepSourceFiles": true,
+  "actionDelayMs": 1200,
+  "productMatchMode": "first",
+  "headless": false
+}

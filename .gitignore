@@ -1,0 +1,11 @@
+node_modules/
+chrome_profile_*/
+logs/
+data/queue.json
+input_videos/
+archive/
+*.mp4
+*.mov
+*.m4v
+*.avi
+.DS_Store

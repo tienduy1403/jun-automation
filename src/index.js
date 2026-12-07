@@ -1,0 +1,119 @@
+const { buildOrSyncQueue, readQueue } = require('./queueManager');
+const { runShopeeQueue } = require('./shopeeWorker');
+const { startRecording } = require('./recordShopee');
+const { runDomInspector } = require('./inspectShopeeDom');
+const { startWebServer } = require('./webServer');
+const { reconcileShopeeQueue } = require('./reconcileShopee');
+
+function printUsage() {
+  console.log('Su dung: node src/index.js <lenh>');
+  console.log('Cac lenh ho tro:');
+  console.log('  scan    Quet input_videos/ va chia lich vao data/queue.json');
+  console.log('  run          Chay cac job PENDING (--dry-run, --limit <n>)');
+  console.log('  status       Xem thong ke tien do hang doi (PENDING, DONE, FAILED)');
+  console.log('  record       Mo trinh duyet voi profile rieng va Playwright Inspector de ghi mau');
+  console.log('  inspect-dom  Mo Chrome thuong (khong lag) va chup cau truc DOM qua Terminal');
+  console.log('  ui           Mo Web Dashboard quan ly hang doi tai http://localhost:3456');
+  console.log('  reconcile    Doi soat trang Quan ly Video Shopee va khoi phuc job DONE ao');
+}
+
+async function handleScan() {
+  const { queue, addedCount, totalCount } = await buildOrSyncQueue();
+  console.log(`[scan] Da them ${addedCount} video moi. Tong so job trong hang doi: ${totalCount}.`);
+
+  if (queue.length === 0) {
+    console.log('[scan] Thu muc input_videos/ chua co file .mp4 hoac .mov nao.');
+    return;
+  }
+
+  const summary = queue.map((job, idx) => ({
+    '#': idx + 1,
+    file: job.fileName,
+    status: job.status,
+    scheduledAt: job.scheduledAt,
+    products: Array.isArray(job.fixedProducts) ? job.fixedProducts.join(', ') : ''
+  }));
+  console.table(summary);
+}
+
+async function handleStatus() {
+  const queue = await readQueue();
+  const counts = {
+    PENDING: 0,
+    DONE: 0,
+    FAILED: 0
+  };
+
+  for (const job of queue) {
+    if (Object.prototype.hasOwnProperty.call(counts, job.status)) {
+      counts[job.status] += 1;
+    } else {
+      counts[job.status] = (counts[job.status] || 0) + 1;
+    }
+  }
+
+  console.log(`[status] Tong so job: ${queue.length}`);
+  console.log(`  PENDING : ${counts.PENDING}`);
+  console.log(`  DONE    : ${counts.DONE}`);
+  console.log(`  FAILED  : ${counts.FAILED}`);
+}
+
+function parseRunArgs(args) {
+  const dryRun = args.includes('--dry-run');
+  let limit;
+  const limitIdx = args.indexOf('--limit');
+  if (limitIdx !== -1 && args[limitIdx + 1]) {
+    const parsed = Number(args[limitIdx + 1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      limit = parsed;
+    }
+  }
+  return { dryRun, limit };
+}
+
+async function handleRun(args) {
+  const options = parseRunArgs(args);
+  const result = await runShopeeQueue(options);
+  if (result.failed > 0 || result.circuitBroken) {
+    process.exitCode = 1;
+  }
+}
+
+async function main() {
+  const command = process.argv[2];
+
+  switch (command) {
+    case 'scan':
+      await handleScan();
+      break;
+    case 'run':
+      await handleRun(process.argv.slice(3));
+      break;
+    case 'status':
+      await handleStatus();
+      break;
+    case 'record':
+      await startRecording();
+      break;
+    case 'inspect-dom':
+      await runDomInspector();
+      break;
+    case 'ui':
+      await startWebServer();
+      break;
+    case 'reconcile':
+      await reconcileShopeeQueue();
+      break;
+    default:
+      printUsage();
+      if (command && command !== '--help' && command !== '-h') {
+        process.exitCode = 1;
+      }
+      break;
+  }
+}
+
+main().catch((err) => {
+  console.error(`[CLI] Loi nghiem trong: ${err.message}`);
+  process.exit(1);
+});

@@ -1,0 +1,19 @@
+{
+  "name": "jun-automation",
+  "version": "1.0.0",
+  "description": "Shopee Video Automation MVP - Giai doan 1",
+  "main": "src/index.js",
+  "scripts": {
+    "scan": "node src/index.js scan",
+    "run": "node src/index.js run",
+    "run:dry": "node src/index.js run --dry-run --limit 1",
+    "status": "node src/index.js status",
+    "record": "node src/index.js record",
+    "inspect-dom": "node src/index.js inspect-dom",
+    "ui": "node src/index.js ui",
+    "reconcile": "node src/index.js reconcile"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}
