@@ -24,7 +24,12 @@
     "facebook:scan": "node src/index.js facebook:scan",
     "facebook:run": "node src/index.js facebook:run",
     "facebook:run:dry": "node src/index.js facebook:run --dry-run --limit 1",
-    "facebook:status": "node src/index.js facebook:status"
+    "facebook:status": "node src/index.js facebook:status",
+    "inspect-instagram": "node src/index.js inspect-instagram",
+    "instagram:scan": "node src/index.js instagram:scan",
+    "instagram:run": "node src/index.js instagram:run",
+    "instagram:run:dry": "node src/index.js instagram:run --dry-run --limit 1",
+    "instagram:status": "node src/index.js instagram:status"
   },
   "dependencies": {
     "playwright": "^1.49.0"

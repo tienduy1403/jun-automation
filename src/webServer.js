@@ -37,6 +37,17 @@ const {
   bulkUpdateFacebookAffiliate
 } = require('./facebookQueueManager');
 const { runFacebookQueue } = require('./facebookWorker');
+const {
+  resolveIgMediaDir,
+  loadInstagramConfig,
+  saveInstagramConfig,
+  readInstagramQueue,
+  buildOrSyncInstagramQueue,
+  updateInstagramJobsBulk,
+  reschedulePendingInstagramJobs,
+  resetFailedInstagramToPending
+} = require('./instagramQueueManager');
+const { runInstagramQueue } = require('./instagramWorker');
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -367,6 +378,93 @@ async function handleRequest(req, res) {
       workerState.lastError = null;
 
       runFacebookQueue({ dryRun, limit })
+        .then((result) => { workerState.lastResult = result; })
+        .catch((err) => { workerState.lastError = err.message; })
+        .finally(() => { workerState.running = false; });
+
+      sendJson(res, 202, { ok: true, workerState });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/instagram/state') {
+      const [campaign, queue, screenshots] = await Promise.all([
+        loadInstagramConfig(),
+        readInstagramQueue(),
+        listRecentScreenshots()
+      ]);
+      const igRunning = Boolean(
+        workerState.running && String(workerState.mode || '').includes('INSTAGRAM')
+      );
+      sendJson(res, 200, { campaign, queue, workerState, igRunning, screenshots });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/config') {
+      const body = await readJsonBody(req);
+      if (typeof body.mediaInputDir === 'string' && body.mediaInputDir.trim()) {
+        try {
+          resolveIgMediaDir(body.mediaInputDir);
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const updated = await saveInstagramConfig(body);
+      sendJson(res, 200, { ok: true, campaign: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/scan') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      if (typeof body.mediaInputDir === 'string') {
+        try {
+          resolveIgMediaDir(body.mediaInputDir);
+          await saveInstagramConfig({ mediaInputDir: body.mediaInputDir.trim() });
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const result = await buildOrSyncInstagramQueue();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/queue') {
+      const body = await readJsonBody(req);
+      const queue = await updateInstagramJobsBulk(Array.isArray(body.updates) ? body.updates : []);
+      sendJson(res, 200, { ok: true, queue });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/reschedule') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await reschedulePendingInstagramJobs(body.startTime);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/retry-failed') {
+      const result = await resetFailedInstagramToPending();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/run') {
+      if (workerState.running) {
+        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const dryRun = Boolean(body.dryRun);
+      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
+
+      workerState.running = true;
+      workerState.mode = dryRun ? 'INSTAGRAM DRY-RUN' : 'INSTAGRAM REAL';
+      workerState.startedAt = new Date().toISOString();
+      workerState.lastError = null;
+
+      runInstagramQueue({ dryRun, limit })
         .then((result) => { workerState.lastResult = result; })
         .catch((err) => { workerState.lastError = err.message; })
         .finally(() => { workerState.running = false; });

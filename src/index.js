@@ -8,6 +8,9 @@ const { runThreadsDomInspector } = require('./inspectThreadsDom');
 const { runFacebookDomInspector } = require('./inspectFacebookDom');
 const { buildOrSyncFacebookQueue, readFacebookQueue } = require('./facebookQueueManager');
 const { runFacebookQueue } = require('./facebookWorker');
+const { runInstagramDomInspector } = require('./inspectInstagramDom');
+const { buildOrSyncInstagramQueue, readInstagramQueue } = require('./instagramQueueManager');
+const { runInstagramQueue } = require('./instagramWorker');
 const { buildOrSyncThreadsQueue, readThreadsQueue } = require('./threadsQueueManager');
 const { runThreadsQueue } = require('./threadsWorker');
 
@@ -28,7 +31,11 @@ function printUsage() {
   console.log('  inspect-facebook  Mo Chrome thuong voi profile Facebook de chup cau truc DOM');
   console.log('  facebook:scan     Quet mediaInputDir va chia lich vao data/facebook-queue.json');
   console.log('  facebook:run      Chay cac job Facebook PENDING (--dry-run, --limit <n>)');
-  console.log('  facebook:status   Xem thong ke hang doi Facebook');
+  console.log('  facebook:status    Xem thong ke hang doi Facebook');
+  console.log('  inspect-instagram  Mo Chrome thuong voi profile Instagram de chup cau truc DOM');
+  console.log('  instagram:scan     Quet mediaInputDir va chia lich vao data/instagram-queue.json');
+  console.log('  instagram:run      Chay cac job Instagram PENDING (--dry-run, --limit <n>)');
+  console.log('  instagram:status   Xem thong ke hang doi Instagram');
 }
 
 async function handleScan() {
@@ -142,6 +149,27 @@ async function main() {
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
+    case 'inspect-instagram':
+      await runInstagramDomInspector();
+      break;
+    case 'instagram:scan': {
+      const res = await buildOrSyncInstagramQueue();
+      console.log(`[instagram:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);
+      break;
+    }
+    case 'instagram:status': {
+      const q = await readInstagramQueue();
+      const c = { PENDING: 0, DONE: 0, FAILED: 0 };
+      q.forEach((j) => { c[j.status] = (c[j.status] || 0) + 1; });
+      console.log(`[instagram:status] Tong: ${q.length} | PENDING: ${c.PENDING} | DONE: ${c.DONE} | FAILED: ${c.FAILED}`);
+      break;
+    }
+    case 'instagram:run': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runInstagramQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     case 'threads:scan': {
       const res = await buildOrSyncThreadsQueue();
       console.log(`[threads:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);
@@ -157,6 +185,27 @@ async function main() {
     case 'threads:run': {
       const opts = parseRunArgs(process.argv.slice(3));
       const res = await runThreadsQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
+    case 'inspect-instagram':
+      await runInstagramDomInspector();
+      break;
+    case 'instagram:scan': {
+      const res = await buildOrSyncInstagramQueue();
+      console.log(`[instagram:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);
+      break;
+    }
+    case 'instagram:status': {
+      const q = await readInstagramQueue();
+      const c = { PENDING: 0, DONE: 0, FAILED: 0 };
+      q.forEach((j) => { c[j.status] = (c[j.status] || 0) + 1; });
+      console.log(`[instagram:status] Tong: ${q.length} | PENDING: ${c.PENDING} | DONE: ${c.DONE} | FAILED: ${c.FAILED}`);
+      break;
+    }
+    case 'instagram:run': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runInstagramQueue(opts);
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
