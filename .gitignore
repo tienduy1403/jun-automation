@@ -11,3 +11,4 @@ archive/
 .DS_Store
 data/threads-queue.json
 data/facebook-queue.json
+data/instagram-queue.json

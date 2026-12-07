@@ -106,6 +106,7 @@
         <button type="button" id="tabBtnShopee" class="primary" onclick="switchTab('shopee')">Shopee Video</button>
         <button type="button" id="tabBtnThreads" class="outline" onclick="switchTab('threads')">Threads</button>
         <button type="button" id="tabBtnFacebook" class="outline" onclick="switchTab('facebook')">Facebook Reels</button>
+        <button type="button" id="tabBtnInstagram" class="outline" onclick="switchTab('instagram')">Instagram</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
@@ -402,6 +403,80 @@
     </section>
   </div>
 
+  <!-- TAB INSTAGRAM (ĐỘC LẬP HOÀN TOÀN) -->
+  <div id="tab-instagram" class="container" style="display:none;">
+    <section class="card">
+      <h2>1. Cấu hình Chiến dịch Instagram</h2>
+      <div class="grid-2">
+        <div>
+          <label>Thư mục chứa ảnh/video Instagram (mediaInputDir)</label>
+          <input type="text" id="ig_mediaInputDir" placeholder="/Users/phantienduy/Desktop/instagram-media" />
+        </div>
+        <div>
+          <label>Chế độ đăng (publishMode)</label>
+          <select id="ig_publishMode">
+            <option value="schedule">Lên lịch đăng (schedule)</option>
+            <option value="now">Chia sẻ ngay (now)</option>
+          </select>
+        </div>
+        <div>
+          <label>Thời gian bắt đầu (startTime)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="datetime-local" id="ig_startTime" style="flex:1;" />
+            <button type="button" class="outline" style="white-space:nowrap;padding:8px 10px;" onclick="setIgStartNow30()">Hiện tại + 30p</button>
+          </div>
+        </div>
+        <div>
+          <label>Giãn cách tối thiểu / tối đa (phút)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" id="ig_intervalMin" min="1" />
+            <input type="number" id="ig_intervalMax" min="1" />
+          </div>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveIgConfig()">Lưu cấu hình Instagram</button>
+        <button type="button" class="outline" onclick="scanIgMedia()">Quét thư mục & Chia lịch (Scan)</button>
+        <button type="button" class="outline" onclick="rescheduleIg()">Chia lại lịch PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Danh sách Bài đăng Instagram</h2>
+      <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);display:grid;gap:6px;">
+        <textarea id="ig_bulkCaption" rows="4" style="width:100%;resize:vertical;" placeholder="Nhập chú thích chung cho các bài PENDING (hỗ trợ Enter xuống dòng)..."></textarea>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="outline" onclick="applyIgBulkCaption()">Áp dụng cho tất cả PENDING</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:42px;">STT</th>
+            <th style="width:170px;">Tên file media</th>
+            <th>Chú thích (Caption)</th>
+            <th style="width:190px;">Thời gian hẹn đăng</th>
+            <th style="width:110px;">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="ig_queueBody"></tbody>
+      </table>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveIgQueue()">Lưu toàn bộ danh sách Instagram</button>
+        <button type="button" class="outline" onclick="retryIgFailed()">Đưa bài FAILED về PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Điều khiển Chạy Instagram</h2>
+      <div class="row-actions">
+        <button type="button" class="warn" id="ig_btnDryRun" onclick="triggerIgRun(true)">Chạy thử 1 bài (Dry Run)</button>
+        <button type="button" class="success" id="ig_btnRealRun" onclick="triggerIgRun(false)">Bắt đầu chạy thật Instagram</button>
+        <button type="button" class="outline" onclick="loadIgState()">Làm mới trạng thái</button>
+      </div>
+    </section>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -663,11 +738,14 @@
       document.getElementById('tab-shopee').style.display = tab === 'shopee' ? 'grid' : 'none';
       document.getElementById('tab-threads').style.display = tab === 'threads' ? 'grid' : 'none';
       document.getElementById('tab-facebook').style.display = tab === 'facebook' ? 'grid' : 'none';
+      document.getElementById('tab-instagram').style.display = tab === 'instagram' ? 'grid' : 'none';
       document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
       document.getElementById('tabBtnFacebook').className = tab === 'facebook' ? 'primary' : 'outline';
+      document.getElementById('tabBtnInstagram').className = tab === 'instagram' ? 'primary' : 'outline';
       if (tab === 'threads') loadThreadsState();
       if (tab === 'facebook') loadFbState();
+      if (tab === 'instagram') loadIgState();
     }
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
@@ -1038,6 +1116,159 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 video Facebook (Dry Run)...' : 'Đã kích hoạt chạy thật Facebook.');
       await loadFbState();
+    }
+
+    let igState = { campaign: {}, queue: [], igRunning: false };
+    let igPollTimer = null;
+
+    function setIgStartNow30() {
+      document.getElementById('ig_startTime').value = getMinValidStartDatetimeLocal();
+    }
+
+    function renderIgWorkerState() {
+      const running = Boolean(igState.igRunning || (igState.workerState && igState.workerState.running));
+      const badge = document.getElementById('workerBadge');
+      const btnDry = document.getElementById('ig_btnDryRun');
+      const btnReal = document.getElementById('ig_btnRealRun');
+      if (running) {
+        badge.textContent = 'Trạng thái: Đang chạy Instagram...';
+        badge.style.color = 'var(--warn)';
+        if (btnDry) btnDry.disabled = true;
+        if (btnReal) btnReal.disabled = true;
+        if (!igPollTimer) igPollTimer = setInterval(loadIgState, 3000);
+      } else {
+        badge.textContent = 'Trạng thái: Rảnh';
+        badge.style.color = 'var(--success)';
+        if (btnDry) btnDry.disabled = false;
+        if (btnReal) btnReal.disabled = false;
+        if (igPollTimer) { clearInterval(igPollTimer); igPollTimer = null; }
+      }
+    }
+
+    async function loadIgState() {
+      const res = await fetch('/api/instagram/state');
+      igState = await res.json();
+      const c = igState.campaign || {};
+      document.getElementById('ig_mediaInputDir').value = c.mediaInputDir || './input_videos';
+      document.getElementById('ig_publishMode').value = c.publishMode || 'schedule';
+      const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
+      document.getElementById('ig_startTime').value =
+        Number.isNaN(startMs) || startMs < Date.now() + 30 * 60 * 1000
+          ? getMinValidStartDatetimeLocal()
+          : toDatetimeLocalValue(c.startTime);
+      document.getElementById('ig_intervalMin').value = c.intervalMinutesMin ?? 60;
+      document.getElementById('ig_intervalMax').value = c.intervalMinutesMax ?? 120;
+      renderIgQueue();
+      renderIgWorkerState();
+    }
+
+    function renderIgQueue() {
+      const tbody = document.getElementById('ig_queueBody');
+      tbody.innerHTML = '';
+      (igState.queue || []).forEach((job, idx) => {
+        const tr = document.createElement('tr');
+        tr.dataset.jobId = job.id;
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(job.fileName)}</strong></td>
+          <td><textarea class="ig-caption">${escapeHtml(job.caption || '')}</textarea></td>
+          <td><input type="text" class="ig-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td>
+            <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
+            ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function saveIgConfig() {
+      const startVal = document.getElementById('ig_startTime').value;
+      const payload = {
+        mediaInputDir: document.getElementById('ig_mediaInputDir').value.trim(),
+        publishMode: document.getElementById('ig_publishMode').value,
+        startTime: startVal ? `${startVal}:00+07:00` : igState.campaign.startTime,
+        intervalMinutesMin: Number(document.getElementById('ig_intervalMin').value),
+        intervalMinutesMax: Number(document.getElementById('ig_intervalMax').value)
+      };
+      const res = await fetch('/api/instagram/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi Instagram: ${data.error}`);
+      showToast('Đã lưu cấu hình Instagram.');
+      await loadIgState();
+    }
+
+    async function scanIgMedia() {
+      const mediaInputDir = document.getElementById('ig_mediaInputDir').value.trim();
+      const res = await fetch('/api/instagram/scan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mediaInputDir })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi scan Instagram: ${data.error}`);
+      showToast(`Instagram: thêm ${data.addedCount} file mới (tổng ${data.totalCount}).`);
+      await loadIgState();
+    }
+
+    async function rescheduleIg() {
+      const startVal = document.getElementById('ig_startTime').value;
+      const startTime = startVal ? `${startVal}:00+07:00` : undefined;
+      const res = await fetch('/api/instagram/reschedule', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ startTime })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã chia lại lịch Instagram cho ${data.rescheduledCount} bài PENDING.`);
+      await loadIgState();
+    }
+
+    async function applyIgBulkCaption() {
+      const text = document.getElementById('ig_bulkCaption').value.trim();
+      if (!text) return showToast('Vui lòng nhập chú thích chung.');
+      let count = 0;
+      document.querySelectorAll('#ig_queueBody tr').forEach((tr) => {
+        if (tr.querySelector('.badge')?.textContent?.trim() === 'PENDING') {
+          tr.querySelector('.ig-caption').value = text;
+          count += 1;
+        }
+      });
+      await saveIgQueue();
+      showToast(`Đã áp dụng và lưu chú thích cho ${count} bài PENDING.`);
+    }
+
+    async function saveIgQueue() {
+      const updates = Array.from(document.querySelectorAll('#ig_queueBody tr')).map((tr) => ({
+        id: tr.dataset.jobId,
+        caption: tr.querySelector('.ig-caption').value,
+        scheduledAt: tr.querySelector('.ig-schedule').value.trim()
+      }));
+      const res = await fetch('/api/instagram/queue', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ updates })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast('Đã lưu danh sách Instagram.');
+      await loadIgState();
+    }
+
+    async function retryIgFailed() {
+      const res = await fetch('/api/instagram/retry-failed', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã đưa ${data.resetCount} bài Instagram FAILED về PENDING.`);
+      await loadIgState();
+    }
+
+    async function triggerIgRun(dryRun) {
+      if (!dryRun && !confirm('Bạn chắc chắn muốn BẮT ĐẦU CHẠY THẬT hàng đợi Instagram?')) return;
+      const res = await fetch('/api/instagram/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(dryRun ? 'Đang chạy thử 1 bài Instagram (Dry Run)...' : 'Đã kích hoạt chạy thật Instagram.');
+      await loadIgState();
     }
 
     loadState();
