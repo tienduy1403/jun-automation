@@ -11,6 +11,8 @@ const { runFacebookQueue } = require('./facebookWorker');
 const { runInstagramDomInspector } = require('./inspectInstagramDom');
 const { buildOrSyncInstagramQueue, readInstagramQueue } = require('./instagramQueueManager');
 const { runInstagramQueue } = require('./instagramWorker');
+const { buildOrSyncYoutubeQueue } = require('./youtubeQueueManager');
+const { runYoutubeLogin, runYoutubeQueue } = require('./youtubeWorker');
 const { buildOrSyncThreadsQueue, readThreadsQueue } = require('./threadsQueueManager');
 const { runThreadsQueue } = require('./threadsWorker');
 
@@ -36,6 +38,9 @@ function printUsage() {
   console.log('  instagram:scan     Quet mediaInputDir va chia lich vao data/instagram-queue.json');
   console.log('  instagram:run      Chay cac job Instagram PENDING (--dry-run, --limit <n>)');
   console.log('  instagram:status   Xem thong ke hang doi Instagram');
+  console.log('  youtube:login      Mo Chrome voi profile YouTube de dang nhap YouTube Studio');
+  console.log('  youtube:scan       Quet mediaInputDir va chia lich vao data/youtube-queue.json');
+  console.log('  youtube:run        Chay cac job YouTube PENDING (--dry-run, --limit <n>)');
 }
 
 async function handleScan() {
@@ -152,6 +157,20 @@ async function main() {
     case 'inspect-instagram':
       await runInstagramDomInspector();
       break;
+    case 'youtube:login':
+      await runYoutubeLogin();
+      break;
+    case 'youtube:scan': {
+      const res = await buildOrSyncYoutubeQueue();
+      console.log(`[youtube:scan] Da them ${res.addedCount} video moi. Tong: ${res.totalCount}.`);
+      break;
+    }
+    case 'youtube:run': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runYoutubeQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     case 'instagram:scan': {
       const res = await buildOrSyncInstagramQueue();
       console.log(`[instagram:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);
@@ -191,6 +210,20 @@ async function main() {
     case 'inspect-instagram':
       await runInstagramDomInspector();
       break;
+    case 'youtube:login':
+      await runYoutubeLogin();
+      break;
+    case 'youtube:scan': {
+      const res = await buildOrSyncYoutubeQueue();
+      console.log(`[youtube:scan] Da them ${res.addedCount} video moi. Tong: ${res.totalCount}.`);
+      break;
+    }
+    case 'youtube:run': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runYoutubeQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     case 'instagram:scan': {
       const res = await buildOrSyncInstagramQueue();
       console.log(`[instagram:scan] Da them ${res.addedCount} file moi. Tong: ${res.totalCount}.`);

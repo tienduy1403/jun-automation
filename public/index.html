@@ -102,11 +102,12 @@
   <header>
     <div style="display:flex;align-items:center;gap:18px;">
       <h1>Jun Automation Dashboard</h1>
-      <div style="display:flex;gap:6px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="tabBtnShopee" class="primary" onclick="switchTab('shopee')">Shopee Video</button>
         <button type="button" id="tabBtnThreads" class="outline" onclick="switchTab('threads')">Threads</button>
         <button type="button" id="tabBtnFacebook" class="outline" onclick="switchTab('facebook')">Facebook Reels</button>
         <button type="button" id="tabBtnInstagram" class="outline" onclick="switchTab('instagram')">Instagram</button>
+        <button type="button" id="tabBtnYoutube" class="outline" onclick="switchTab('youtube')">YouTube Shorts</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
@@ -477,6 +478,99 @@
     </section>
   </div>
 
+  <!-- TAB YOUTUBE SHORTS (ĐỘC LẬP HOÀN TOÀN) -->
+  <div id="tab-youtube" class="container" style="display:none;">
+    <section class="card">
+      <h2>1. Cấu hình Chiến dịch YouTube Shorts</h2>
+      <div class="grid-2">
+        <div>
+          <label>Thư mục chứa video YouTube Shorts (mediaInputDir)</label>
+          <input type="text" id="yt_mediaInputDir" placeholder="/Users/phantienduy/Desktop/youtube-shorts" />
+        </div>
+        <div>
+          <label>Chế độ đăng (publishMode)</label>
+          <select id="yt_publishMode">
+            <option value="schedule">Lên lịch (schedule)</option>
+            <option value="now">Công khai ngay (now)</option>
+          </select>
+        </div>
+        <div>
+          <label>Thời gian bắt đầu (startTime)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="datetime-local" id="yt_startTime" style="flex:1;" />
+            <button type="button" class="outline" style="white-space:nowrap;padding:8px 10px;" onclick="setYtStartNow30()">Hiện tại + 30p</button>
+          </div>
+        </div>
+        <div>
+          <label>Giãn cách tối thiểu / tối đa (phút)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="number" id="yt_minInterval" min="1" />
+            <input type="number" id="yt_maxInterval" min="1" />
+          </div>
+        </div>
+        <div>
+          <label>Tiêu đề mặc định (tối đa 100 ký tự)</label>
+          <input type="text" id="yt_defaultTitle" maxlength="100" oninput="document.getElementById('yt_defTitleCnt').textContent=this.value.length+'/100'" placeholder="Tiêu đề Shorts mặc định..." />
+          <div id="yt_defTitleCnt" style="font-size:11px;color:var(--muted);text-align:right;">0/100</div>
+        </div>
+        <div>
+          <label>Mô tả mặc định (tối đa 5.000 ký tự)</label>
+          <textarea id="yt_defaultDescription" rows="3" maxlength="5000" oninput="document.getElementById('yt_defDescCnt').textContent=this.value.length+'/5000'" placeholder="Mô tả mặc định (hỗ trợ xuống dòng)..."></textarea>
+          <div id="yt_defDescCnt" style="font-size:11px;color:var(--muted);text-align:right;">0/5000</div>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveYtConfig()">Lưu cấu hình YouTube</button>
+        <button type="button" class="outline" onclick="scanYtMedia()">Quét thư mục & Chia lịch (Scan)</button>
+        <button type="button" class="outline" onclick="rescheduleYt()">Chia lại lịch PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Danh sách Video YouTube Shorts</h2>
+      <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);display:grid;gap:8px;">
+        <div>
+          <label>Tiêu đề chung (≤ 100 ký tự — bỏ trống nếu giữ nguyên từng bài)</label>
+          <input type="text" id="yt_bulkTitle" maxlength="100" oninput="document.getElementById('yt_bulkTitleCnt').textContent=this.value.length+'/100'" placeholder="Nhập tiêu đề chung cho toàn bộ bài PENDING..." />
+          <div id="yt_bulkTitleCnt" style="font-size:11px;color:var(--muted);text-align:right;">0/100</div>
+        </div>
+        <div>
+          <label>Mô tả chung (≤ 5.000 ký tự — bỏ trống nếu giữ nguyên từng bài)</label>
+          <textarea id="yt_bulkDesc" rows="3" maxlength="5000" oninput="document.getElementById('yt_bulkDescCnt').textContent=this.value.length+'/5000'" placeholder="Nhập mô tả chung (hỗ trợ Enter xuống dòng)..."></textarea>
+          <div id="yt_bulkDescCnt" style="font-size:11px;color:var(--muted);text-align:right;">0/5000</div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="outline" onclick="applyYtBulkUpdate()">Áp dụng cho tất cả PENDING</button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:42px;">STT</th>
+            <th style="width:160px;">Tên file video</th>
+            <th style="width:220px;">Tiêu đề Shorts (≤ 100)</th>
+            <th>Mô tả video (≤ 5.000)</th>
+            <th style="width:185px;">Thời gian hẹn đăng</th>
+            <th style="width:110px;">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="yt_queueBody"></tbody>
+      </table>
+      <div class="row-actions">
+        <button type="button" class="outline" onclick="retryYtFailed()">Đưa bài FAILED về PENDING</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Điều khiển Chạy YouTube Shorts</h2>
+      <div class="row-actions">
+        <button type="button" class="warn" id="yt_btnDryRun" onclick="triggerYtRun(true)">Chạy thử 1 video (Dry Run)</button>
+        <button type="button" class="success" id="yt_btnRealRun" onclick="triggerYtRun(false)">Bắt đầu chạy thật YouTube</button>
+        <button type="button" class="outline" onclick="loadYtState()">Làm mới trạng thái</button>
+      </div>
+    </section>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -739,13 +833,16 @@
       document.getElementById('tab-threads').style.display = tab === 'threads' ? 'grid' : 'none';
       document.getElementById('tab-facebook').style.display = tab === 'facebook' ? 'grid' : 'none';
       document.getElementById('tab-instagram').style.display = tab === 'instagram' ? 'grid' : 'none';
+      document.getElementById('tab-youtube').style.display = tab === 'youtube' ? 'grid' : 'none';
       document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
       document.getElementById('tabBtnFacebook').className = tab === 'facebook' ? 'primary' : 'outline';
       document.getElementById('tabBtnInstagram').className = tab === 'instagram' ? 'primary' : 'outline';
+      document.getElementById('tabBtnYoutube').className = tab === 'youtube' ? 'primary' : 'outline';
       if (tab === 'threads') loadThreadsState();
       if (tab === 'facebook') loadFbState();
       if (tab === 'instagram') loadIgState();
+      if (tab === 'youtube') loadYtState();
     }
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
@@ -1269,6 +1366,165 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 bài Instagram (Dry Run)...' : 'Đã kích hoạt chạy thật Instagram.');
       await loadIgState();
+    }
+
+    let ytState = { campaign: {}, queue: [], youtubeRunning: false };
+    let ytPollTimer = null;
+
+    function setYtStartNow30() {
+      document.getElementById('yt_startTime').value = getMinValidStartDatetimeLocal();
+    }
+
+    function renderYtWorkerState() {
+      const running = Boolean(ytState.youtubeRunning || (ytState.workerState && ytState.workerState.running));
+      const badge = document.getElementById('workerBadge');
+      const btnDry = document.getElementById('yt_btnDryRun');
+      const btnReal = document.getElementById('yt_btnRealRun');
+      if (running) {
+        badge.textContent = 'Trạng thái: Đang chạy YouTube...';
+        badge.style.color = 'var(--warn)';
+        if (btnDry) btnDry.disabled = true;
+        if (btnReal) btnReal.disabled = true;
+        if (!ytPollTimer) ytPollTimer = setInterval(loadYtState, 3000);
+      } else {
+        badge.textContent = 'Trạng thái: Rảnh';
+        badge.style.color = 'var(--success)';
+        if (btnDry) btnDry.disabled = false;
+        if (btnReal) btnReal.disabled = false;
+        if (ytPollTimer) { clearInterval(ytPollTimer); ytPollTimer = null; }
+      }
+    }
+
+    async function loadYtState() {
+      const res = await fetch('/api/youtube/status');
+      ytState = await res.json();
+      const c = ytState.campaign || {};
+      document.getElementById('yt_mediaInputDir').value = c.mediaInputDir || './input_videos';
+      document.getElementById('yt_publishMode').value = c.publishMode || 'schedule';
+      const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
+      document.getElementById('yt_startTime').value =
+        Number.isNaN(startMs) || startMs < Date.now() + 30 * 60 * 1000
+          ? getMinValidStartDatetimeLocal()
+          : toDatetimeLocalValue(c.startTime);
+      document.getElementById('yt_minInterval').value = c.minIntervalMinutes ?? 60;
+      document.getElementById('yt_maxInterval').value = c.maxIntervalMinutes ?? 120;
+      document.getElementById('yt_defaultTitle').value = c.defaultTitle || '';
+      document.getElementById('yt_defTitleCnt').textContent = `${(c.defaultTitle || '').length}/100`;
+      document.getElementById('yt_defaultDescription').value = c.defaultDescription || '';
+      document.getElementById('yt_defDescCnt').textContent = `${(c.defaultDescription || '').length}/5000`;
+      renderYtQueue();
+      renderYtWorkerState();
+    }
+
+    function renderYtQueue() {
+      const tbody = document.getElementById('yt_queueBody');
+      tbody.innerHTML = '';
+      (ytState.queue || []).forEach((job, idx) => {
+        const tr = document.createElement('tr');
+        tr.dataset.jobId = job.id;
+        tr.innerHTML = `
+          <td>${idx + 1}</td>
+          <td><strong>${escapeHtml(job.fileName)}</strong></td>
+          <td><input type="text" class="yt-title" maxlength="100" value="${escapeHtml(job.title || '')}" onchange="saveYtRow(this)" /></td>
+          <td><textarea class="yt-desc" maxlength="5000" onchange="saveYtRow(this)">${escapeHtml(job.description || '')}</textarea></td>
+          <td><input type="text" class="yt-schedule" value="${escapeHtml(job.scheduledAt)}" onchange="saveYtRow(this)" /></td>
+          <td>
+            <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
+            ${job.errorMessage ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.errorMessage)}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function saveYtRow(el) {
+      const tr = el.closest('tr');
+      const id = tr.dataset.jobId;
+      const res = await fetch(`/api/youtube/item/${encodeURIComponent(id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: tr.querySelector('.yt-title').value,
+          description: tr.querySelector('.yt-desc').value,
+          scheduledAt: tr.querySelector('.yt-schedule').value.trim()
+        })
+      });
+      if (res.ok) showToast(`Đã lưu ${id}.`);
+    }
+
+    async function saveYtConfig() {
+      const startVal = document.getElementById('yt_startTime').value;
+      const payload = {
+        mediaInputDir: document.getElementById('yt_mediaInputDir').value.trim(),
+        publishMode: document.getElementById('yt_publishMode').value,
+        startTime: startVal ? `${startVal}:00+07:00` : ytState.campaign.startTime,
+        minIntervalMinutes: Number(document.getElementById('yt_minInterval').value),
+        maxIntervalMinutes: Number(document.getElementById('yt_maxInterval').value),
+        defaultTitle: document.getElementById('yt_defaultTitle').value.trim(),
+        defaultDescription: document.getElementById('yt_defaultDescription').value
+      };
+      const res = await fetch('/api/youtube/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi YouTube: ${data.error}`);
+      showToast('Đã lưu cấu hình YouTube Shorts.');
+      await loadYtState();
+    }
+
+    async function scanYtMedia() {
+      const mediaInputDir = document.getElementById('yt_mediaInputDir').value.trim();
+      const res = await fetch('/api/youtube/scan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mediaInputDir })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi scan YouTube: ${data.error}`);
+      showToast(`YouTube: thêm ${data.addedCount} video mới (tổng ${data.totalCount}).`);
+      await loadYtState();
+    }
+
+    async function rescheduleYt() {
+      const startVal = document.getElementById('yt_startTime').value;
+      const startTime = startVal ? `${startVal}:00+07:00` : undefined;
+      const res = await fetch('/api/youtube/reschedule', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ startTime })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã chia lại lịch YouTube cho ${data.rescheduledCount} video PENDING.`);
+      await loadYtState();
+    }
+
+    async function applyYtBulkUpdate() {
+      const title = document.getElementById('yt_bulkTitle').value;
+      const description = document.getElementById('yt_bulkDesc').value;
+      if (!title.trim() && !description.trim()) return showToast('Vui lòng nhập Tiêu đề hoặc Mô tả chung.');
+      const res = await fetch('/api/youtube/bulk-update', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, description })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã áp dụng cho ${data.updatedCount} video PENDING.`);
+      await loadYtState();
+    }
+
+    async function retryYtFailed() {
+      const res = await fetch('/api/youtube/retry-failed', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(`Đã đưa ${data.resetCount} video YouTube FAILED về PENDING.`);
+      await loadYtState();
+    }
+
+    async function triggerYtRun(dryRun) {
+      if (!dryRun && !confirm('Bạn chắc chắn muốn BẮT ĐẦU CHẠY THẬT hàng đợi YouTube Shorts?')) return;
+      const res = await fetch('/api/youtube/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(dryRun ? 'Đang chạy thử 1 video YouTube (Dry Run)...' : 'Đã kích hoạt chạy thật YouTube.');
+      await loadYtState();
     }
 
     loadState();
