@@ -29,7 +29,11 @@
     "instagram:scan": "node src/index.js instagram:scan",
     "instagram:run": "node src/index.js instagram:run",
     "instagram:run:dry": "node src/index.js instagram:run --dry-run --limit 1",
-    "instagram:status": "node src/index.js instagram:status"
+    "instagram:status": "node src/index.js instagram:status",
+    "youtube:login": "node src/index.js youtube:login",
+    "youtube:scan": "node src/index.js youtube:scan",
+    "youtube:run": "node src/index.js youtube:run",
+    "youtube:run:dry": "node src/index.js youtube:run --dry-run --limit 1"
   },
   "dependencies": {
     "playwright": "^1.49.0"

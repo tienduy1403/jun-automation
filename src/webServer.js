@@ -48,6 +48,18 @@ const {
   resetFailedInstagramToPending
 } = require('./instagramQueueManager');
 const { runInstagramQueue } = require('./instagramWorker');
+const {
+  resolveYtMediaDir,
+  loadYoutubeConfig,
+  saveYoutubeConfig,
+  readYoutubeQueue,
+  buildOrSyncYoutubeQueue,
+  updateYoutubeItem,
+  bulkUpdateYoutubePending,
+  reschedulePendingYoutubeJobs,
+  resetFailedYoutubeToPending
+} = require('./youtubeQueueManager');
+const { runYoutubeQueue } = require('./youtubeWorker');
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -465,6 +477,104 @@ async function handleRequest(req, res) {
       workerState.lastError = null;
 
       runInstagramQueue({ dryRun, limit })
+        .then((result) => { workerState.lastResult = result; })
+        .catch((err) => { workerState.lastError = err.message; })
+        .finally(() => { workerState.running = false; });
+
+      sendJson(res, 202, { ok: true, workerState });
+      return;
+    }
+
+    if (req.method === 'GET' && (urlPath === '/api/youtube/status' || urlPath === '/api/youtube/state')) {
+      const [campaign, queue, screenshots] = await Promise.all([
+        loadYoutubeConfig(),
+        readYoutubeQueue(),
+        listRecentScreenshots()
+      ]);
+      const youtubeRunning = Boolean(
+        workerState.running && String(workerState.mode || '').includes('YOUTUBE')
+      );
+      sendJson(res, 200, { campaign, queue, workerState, youtubeRunning, screenshots });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/youtube/config') {
+      const body = await readJsonBody(req);
+      if (typeof body.mediaInputDir === 'string' && body.mediaInputDir.trim()) {
+        try {
+          resolveYtMediaDir(body.mediaInputDir);
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const updated = await saveYoutubeConfig(body);
+      sendJson(res, 200, { ok: true, campaign: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/youtube/scan') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      if (typeof body.mediaInputDir === 'string') {
+        try {
+          resolveYtMediaDir(body.mediaInputDir);
+          await saveYoutubeConfig({ mediaInputDir: body.mediaInputDir.trim() });
+        } catch (dirErr) {
+          sendJson(res, 400, { error: dirErr.message });
+          return;
+        }
+      }
+      const result = await buildOrSyncYoutubeQueue();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/youtube/bulk-update') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await bulkUpdateYoutubePending({
+        title: body.title,
+        description: body.description
+      });
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath.startsWith('/api/youtube/item/')) {
+      const id = decodeURIComponent(urlPath.slice('/api/youtube/item/'.length));
+      const body = await readJsonBody(req).catch(() => ({}));
+      const updated = await updateYoutubeItem(id, body);
+      sendJson(res, 200, { ok: true, item: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/youtube/reschedule') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const result = await reschedulePendingYoutubeJobs(body.startTime);
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/youtube/retry-failed') {
+      const result = await resetFailedYoutubeToPending();
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/youtube/run') {
+      if (workerState.running) {
+        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+        return;
+      }
+      const body = await readJsonBody(req).catch(() => ({}));
+      const dryRun = Boolean(body.dryRun);
+      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
+
+      workerState.running = true;
+      workerState.mode = dryRun ? 'YOUTUBE DRY-RUN' : 'YOUTUBE REAL';
+      workerState.startedAt = new Date().toISOString();
+      workerState.lastError = null;
+
+      runYoutubeQueue({ dryRun, limit })
         .then((result) => { workerState.lastResult = result; })
         .catch((err) => { workerState.lastError = err.message; })
         .finally(() => { workerState.running = false; });
