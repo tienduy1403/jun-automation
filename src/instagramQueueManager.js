@@ -100,7 +100,11 @@ async function buildOrSyncInstagramQueue(options = {}) {
     .filter((name) => MEDIA_EXTS.has(path.extname(name).toLowerCase()))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
-  const existingByFileName = new Map(existingQueue.map((j) => [j.fileName, j]));
+  const presentSet = new Set(mediaFiles);
+  const keptQueue = options.force ? [] : existingQueue.filter((j) => presentSet.has(j.fileName));
+  const removedCount = existingQueue.length - keptQueue.length;
+
+  const existingByFileName = new Map(keptQueue.map((j) => [j.fileName, j]));
   const minInterval = Number.isFinite(cfg.intervalMinutesMin) ? cfg.intervalMinutesMin : 60;
   const maxInterval = Number.isFinite(cfg.intervalMinutesMax) ? cfg.intervalMinutesMax : 120;
   const maxJitter = Number.isFinite(cfg.jitterMinutes) ? cfg.jitterMinutes : 10;
@@ -109,10 +113,10 @@ async function buildOrSyncInstagramQueue(options = {}) {
 
   const cfgStartMs = new Date(cfg.startTime).getTime();
   let cursorMs = !Number.isNaN(cfgStartMs) && cfgStartMs >= minValidMs ? cfgStartMs : minValidMs;
-  let isFirst = existingQueue.length === 0;
+  let isFirst = keptQueue.length === 0;
 
   if (!isFirst) {
-    const maxExisting = existingQueue.reduce((maxMs, j) => {
+    const maxExisting = keptQueue.reduce((maxMs, j) => {
       const ts = new Date(j.scheduledAt).getTime();
       return !Number.isNaN(ts) && ts > maxMs ? ts : maxMs;
     }, cursorMs);
@@ -121,7 +125,7 @@ async function buildOrSyncInstagramQueue(options = {}) {
 
   const nowIso = toLocalISOString(new Date());
   const defaultCaption = typeof cfg.defaultCaption === 'string' ? cfg.defaultCaption : '';
-  const updatedQueue = [...existingQueue];
+  const updatedQueue = [...keptQueue];
   let addedCount = 0;
 
   for (const fileName of mediaFiles) {
@@ -166,6 +170,7 @@ async function buildOrSyncInstagramQueue(options = {}) {
   return {
     queue: updatedQueue,
     addedCount,
+    removedCount,
     totalCount: updatedQueue.length,
     mediaInputDir: targetDir
   };

@@ -159,7 +159,11 @@ async function buildOrSyncQueue(options = {}) {
     .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
     .slice(0, 8);
 
-  const existingByFileName = new Map(existingQueue.map((job) => [job.fileName, job]));
+  const presentSet = new Set(videoFiles);
+  const keptQueue = options.force ? [] : existingQueue.filter((job) => presentSet.has(job.fileName));
+  const removedCount = existingQueue.length - keptQueue.length;
+
+  const existingByFileName = new Map(keptQueue.map((job) => [job.fileName, job]));
 
   const minInterval = Number.isFinite(campaign.intervalMinutesMin) ? campaign.intervalMinutesMin : 60;
   const maxInterval = Number.isFinite(campaign.intervalMinutesMax) ? campaign.intervalMinutesMax : 120;
@@ -172,10 +176,10 @@ async function buildOrSyncQueue(options = {}) {
 
   // Determine the base timestamp for the next new job
   let cursorMs = startMs;
-  let isFirstInQueue = existingQueue.length === 0;
+  let isFirstInQueue = keptQueue.length === 0;
 
   if (!isFirstInQueue) {
-    const latestScheduledMs = existingQueue.reduce((maxMs, job) => {
+    const latestScheduledMs = keptQueue.reduce((maxMs, job) => {
       const ts = new Date(job.scheduledAt).getTime();
       return !Number.isNaN(ts) && ts > maxMs ? ts : maxMs;
     }, startMs);
@@ -186,7 +190,7 @@ async function buildOrSyncQueue(options = {}) {
   const fixedProducts = Array.isArray(campaign.fixedProducts) ? [...campaign.fixedProducts] : [];
   const defaultCaption = typeof campaign.defaultCaption === 'string' ? campaign.defaultCaption : '';
 
-  const updatedQueue = [...existingQueue];
+  const updatedQueue = [...keptQueue];
   let addedCount = 0;
 
   for (const fileName of videoFiles) {
@@ -249,6 +253,7 @@ async function buildOrSyncQueue(options = {}) {
   return {
     queue: updatedQueue,
     addedCount,
+    removedCount,
     totalCount: updatedQueue.length,
     videoInputDir: targetInputDir,
     emptyHint:
