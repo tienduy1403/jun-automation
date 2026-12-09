@@ -1,9 +1,9 @@
 {
   "instagramUrl": "https://www.instagram.com/",
   "mediaInputDir": "/Users/phantienduy/Library/CloudStorage/GoogleDrive-tienduy1403@gmail.com/Drive của tôi/WorkSpace/Upvideo shopee/sau-khi-dong-wm",
-  "startTime": "2026-12-07T15:00:00+07:00",
-  "intervalMinutesMin": 60,
-  "intervalMinutesMax": 120,
+  "startTime": "2026-12-08T14:50:00+07:00",
+  "intervalMinutesMin": 120,
+  "intervalMinutesMax": 180,
   "jitterMinutes": 10,
   "keepSourceFiles": true,
   "publishMode": "schedule",

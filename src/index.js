@@ -13,6 +13,7 @@ const { buildOrSyncInstagramQueue, readInstagramQueue } = require('./instagramQu
 const { runInstagramQueue } = require('./instagramWorker');
 const { buildOrSyncYoutubeQueue } = require('./youtubeQueueManager');
 const { runYoutubeLogin, runYoutubeQueue } = require('./youtubeWorker');
+const { runThreadsAutoComment } = require('./threadsCommentWorker');
 const { buildOrSyncThreadsQueue, readThreadsQueue } = require('./threadsQueueManager');
 const { runThreadsQueue } = require('./threadsWorker');
 
@@ -41,6 +42,7 @@ function printUsage() {
   console.log('  youtube:login      Mo Chrome voi profile YouTube de dang nhap YouTube Studio');
   console.log('  youtube:scan       Quet mediaInputDir va chia lich vao data/youtube-queue.json');
   console.log('  youtube:run        Chay cac job YouTube PENDING (--dry-run, --limit <n>)');
+  console.log('  threads:comment    Di comment dao Threads (--dry-run, --limit <n>)');
 }
 
 async function handleScan() {
@@ -154,6 +156,12 @@ async function main() {
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
+    case 'threads:comment': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsAutoComment(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     case 'inspect-instagram':
       await runInstagramDomInspector();
       break;
@@ -168,6 +176,12 @@ async function main() {
     case 'youtube:run': {
       const opts = parseRunArgs(process.argv.slice(3));
       const res = await runYoutubeQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
+    case 'threads:comment': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsAutoComment(opts);
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
@@ -186,6 +200,12 @@ async function main() {
     case 'instagram:run': {
       const opts = parseRunArgs(process.argv.slice(3));
       const res = await runInstagramQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
+    case 'threads:comment': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsAutoComment(opts);
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
@@ -207,6 +227,12 @@ async function main() {
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
+    case 'threads:comment': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsAutoComment(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
     case 'inspect-instagram':
       await runInstagramDomInspector();
       break;
@@ -221,6 +247,12 @@ async function main() {
     case 'youtube:run': {
       const opts = parseRunArgs(process.argv.slice(3));
       const res = await runYoutubeQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
+    case 'threads:comment': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsAutoComment(opts);
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }
@@ -239,6 +271,12 @@ async function main() {
     case 'instagram:run': {
       const opts = parseRunArgs(process.argv.slice(3));
       const res = await runInstagramQueue(opts);
+      if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
+      break;
+    }
+    case 'threads:comment': {
+      const opts = parseRunArgs(process.argv.slice(3));
+      const res = await runThreadsAutoComment(opts);
       if (res.failed > 0 || res.circuitBroken) process.exitCode = 1;
       break;
     }

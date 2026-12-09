@@ -60,6 +60,19 @@ const {
   resetFailedYoutubeToPending
 } = require('./youtubeQueueManager');
 const { runYoutubeQueue } = require('./youtubeWorker');
+const {
+  loadCommentConfig,
+  saveCommentConfig,
+  readCommentHistory,
+  countTodayComments,
+  COMMENT_MEDIA_DIR,
+  saveCommentMediaBase64
+} = require('./threadsCommentManager');
+const {
+  runThreadsAutoComment,
+  requestStopThreadsComment,
+  getCommentWorkerProgress
+} = require('./threadsCommentWorker');
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -575,6 +588,111 @@ async function handleRequest(req, res) {
       workerState.lastError = null;
 
       runYoutubeQueue({ dryRun, limit })
+        .then((result) => { workerState.lastResult = result; })
+        .catch((err) => { workerState.lastError = err.message; })
+        .finally(() => { workerState.running = false; });
+
+      sendJson(res, 202, { ok: true, workerState });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/threads-comment/status') {
+      const [config, history, todayCount] = await Promise.all([
+        loadCommentConfig(),
+        readCommentHistory(),
+        countTodayComments()
+      ]);
+      const threadsCommentRunning = Boolean(
+        workerState.running && String(workerState.mode || '').includes('THREADS_COMMENT')
+      );
+      sendJson(res, 200, {
+        config,
+        history,
+        todayCount,
+        threadsCommentRunning,
+        progress: getCommentWorkerProgress(),
+        workerState
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads-comment/config') {
+      const body = await readJsonBody(req);
+      const updated = await saveCommentConfig(body);
+      sendJson(res, 200, { ok: true, config: updated });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads-comment/upload-media') {
+      const body = await readJsonBody(req);
+      const saved = await saveCommentMediaBase64(body.fileName, body.dataBase64);
+      sendJson(res, 200, {
+        ok: true,
+        ...saved,
+        previewUrl: `/api/threads-comment/media/${encodeURIComponent(path.basename(saved.mediaPath))}`
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath.startsWith('/api/threads-comment/media/')) {
+      const rawName = decodeURIComponent(urlPath.slice('/api/threads-comment/media/'.length));
+      const safeName = path.basename(rawName);
+      const filePath = path.join(COMMENT_MEDIA_DIR, safeName);
+      try {
+        const buf = await fs.readFile(filePath);
+        const ext = path.extname(safeName).toLowerCase();
+        const mimeMap = {
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.webp': 'image/webp',
+          '.gif': 'image/gif',
+          '.mp4': 'video/mp4',
+          '.mov': 'video/quicktime',
+          '.m4v': 'video/mp4',
+          '.webm': 'video/webm'
+        };
+        res.writeHead(200, {
+          'Content-Type': mimeMap[ext] || 'application/octet-stream',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(buf);
+      } catch (_err) {
+        sendJson(res, 404, { error: 'Media not found' });
+      }
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/threads-comment/history') {
+      const history = await readCommentHistory();
+      sendJson(res, 200, { history });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads-comment/stop') {
+      requestStopThreadsComment();
+      sendJson(res, 200, { ok: true, message: 'Da gui tin hieu dung khan cap.' });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads-comment/run') {
+      if (workerState.running) {
+        const msg = String(workerState.mode || '').includes('THREADS')
+          ? 'Profile Threads dang ban dang bai, vui long cho hoan tat roi chay Auto-Comment.'
+          : 'Worker dang chay mot phien khac. Vui long cho hoan tat.';
+        sendJson(res, 409, { error: msg });
+        return;
+      }
+      const body = await readJsonBody(req).catch(() => ({}));
+      const dryRun = Boolean(body.dryRun);
+      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
+
+      workerState.running = true;
+      workerState.mode = dryRun ? 'THREADS_COMMENT DRY-RUN' : 'THREADS_COMMENT REAL';
+      workerState.startedAt = new Date().toISOString();
+      workerState.lastError = null;
+
+      runThreadsAutoComment({ dryRun, limit })
         .then((result) => { workerState.lastResult = result; })
         .catch((err) => { workerState.lastError = err.message; })
         .finally(() => { workerState.running = false; });

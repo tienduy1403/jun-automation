@@ -1,0 +1,84 @@
+{
+  "threadsUrl": "https://www.threads.com/",
+  "discoveryMode": "hybrid",
+  "keywords": [
+    "túi tote",
+    "túi đi học",
+    "outfit đi làm",
+    "tìm quà xinh",
+    "Tìm mua túi xách",
+    "Túi đựng mỹ phẩm",
+    "túi xách"
+  ],
+  "minDelayMinutes": 3,
+  "maxDelayMinutes": 7,
+  "maxCommentsPerSession": 30,
+  "maxCommentsPerDay": 30,
+  "maxPostAgeDays": 7,
+  "commentTemplates": [
+    {
+      "id": "tpl_1",
+      "text": "{Ghé shop|Xem túi xinh|Nhiều mẫu xinh nhà} @junstore.bag",
+      "mediaList": [
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794460472-945910048_17915517195596470_7868587211672257114_n.jpg",
+          "mediaName": "1796794460472-945910048_17915517195596470_7868587211672257114_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794460484-948602745_17915517288596470_2940484571045904692_n.jpg",
+          "mediaName": "1796794460484-948602745_17915517288596470_2940484571045904692_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794460491-948603312_17915517234596470_5724108506565221366_n.jpg",
+          "mediaName": "1796794460491-948603312_17915517234596470_5724108506565221366_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794460500-952361596_17915517264596470_4623466408423886500_n.jpg",
+          "mediaName": "1796794460500-952361596_17915517264596470_4623466408423886500_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794468304-941928754_17915517312596470_3753914206687500968_n.jpg",
+          "mediaName": "1796794468304-941928754_17915517312596470_3753914206687500968_n.jpg",
+          "mediaType": "image"
+        }
+      ]
+    },
+    {
+      "id": "tpl_1796794479830",
+      "text": "{Ghé nhà|Xem túi chần bông|Ghé xem} @junstore.bag",
+      "mediaList": [
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794513364-945910048_17915517195596470_7868587211672257114_n.jpg",
+          "mediaName": "1796794513364-945910048_17915517195596470_7868587211672257114_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794517744-941928754_17915517312596470_3753914206687500968_n.jpg",
+          "mediaName": "1796794517744-941928754_17915517312596470_3753914206687500968_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794520223-948602745_17915517288596470_2940484571045904692_n.jpg",
+          "mediaName": "1796794520223-948602745_17915517288596470_2940484571045904692_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794524127-952361596_17915517264596470_4623466408423886500_n.jpg",
+          "mediaName": "1796794524127-952361596_17915517264596470_4623466408423886500_n.jpg",
+          "mediaType": "image"
+        },
+        {
+          "mediaPath": "/Users/phantienduy/jun-automation/data/threads-comment-media/1796794528388-948603312_17915517234596470_5724108506565221366_n.jpg",
+          "mediaName": "1796794528388-948603312_17915517234596470_5724108506565221366_n.jpg",
+          "mediaType": "image"
+        }
+      ]
+    }
+  ],
+  "actionDelayMs": 1200,
+  "headless": false
+}
