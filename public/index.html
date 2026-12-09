@@ -108,6 +108,7 @@
         <button type="button" id="tabBtnFacebook" class="outline" onclick="switchTab('facebook')">Facebook Reels</button>
         <button type="button" id="tabBtnInstagram" class="outline" onclick="switchTab('instagram')">Instagram</button>
         <button type="button" id="tabBtnYoutube" class="outline" onclick="switchTab('youtube')">YouTube Shorts</button>
+        <button type="button" id="tabBtnThreadsComment" class="outline" onclick="switchTab('threads-comment')">Threads Auto-Comment</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
@@ -571,6 +572,86 @@
     </section>
   </div>
 
+  <!-- TAB THREADS AUTO-COMMENT (ĐỘC LẬP HOÀN TOÀN) -->
+  <div id="tab-threads-comment" class="container" style="display:none;">
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 style="margin:0;border:none;padding:0;">1. Cấu hình Mục tiêu & Giới hạn an toàn</h2>
+        <div id="tc_statsBadge" style="font-size:13px;font-weight:700;color:var(--primary);">Hôm nay: 0 / 30 | Đang nghỉ</div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label>Từ khóa tìm kiếm (mỗi dòng 1 từ khóa)</label>
+          <textarea id="tc_keywords" rows="3" placeholder="túi tote&#10;túi đi học&#10;outfit đi làm"></textarea>
+        </div>
+        <div style="display:grid;gap:8px;">
+          <div style="display:flex;gap:8px;">
+            <div style="flex:1;">
+              <label>Giãn cách tối thiểu (phút)</label>
+              <input type="number" id="tc_minDelay" min="1" />
+            </div>
+            <div style="flex:1;">
+              <label>Giãn cách tối đa (phút)</label>
+              <input type="number" id="tc_maxDelay" min="1" />
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <div style="flex:1;">
+              <label>Tối đa mỗi phiên</label>
+              <input type="number" id="tc_maxSession" min="1" />
+            </div>
+            <div style="flex:1;">
+              <label>Tối đa mỗi ngày</label>
+              <input type="number" id="tc_maxDay" min="1" />
+            </div>
+            <div style="flex:1;">
+              <label>Chỉ comment bài trong vòng (ngày)</label>
+              <input type="number" id="tc_maxPostAgeDays" min="1" max="365" value="7" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="primary" onclick="saveTcConfig()">Lưu cấu hình</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Kho mẫu Comment (Giống khung Câu trả lời Threads)</h2>
+      <p style="font-size:13px;color:var(--muted);margin-top:0;">
+        Hỗ trợ soạn thảo nhiều dòng, spin text <code>{lựa chọn 1|lựa chọn 2}</code>, đính kèm Ảnh/Video (chỉ chữ, chỉ ảnh/video, hoặc cả hai). Nếu có nhiều mẫu, tool sẽ xoay vòng ngẫu nhiên.
+      </p>
+      <div id="tc_cardsContainer" style="display:flex;flex-direction:column;gap:14px;"></div>
+      <div class="row-actions" style="margin-top:14px;">
+        <button type="button" class="outline" onclick="addTcCard()">+ Thêm mẫu comment xoay vòng</button>
+        <button type="button" class="primary" onclick="saveTcConfig()">Lưu kho mẫu comment</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Điều khiển & Nhật ký Comment</h2>
+      <div class="row-actions">
+        <button type="button" class="warn" id="tc_btnDryRun" onclick="triggerTcRun(true)">Chạy thử 1 bài (Dry Run)</button>
+        <button type="button" class="success" id="tc_btnRealRun" onclick="triggerTcRun(false)">Bắt đầu đi comment dạo</button>
+        <button type="button" class="outline" style="color:var(--danger);border-color:var(--danger);" onclick="stopTcRun()">Dừng khẩn cấp</button>
+        <button type="button" class="outline" onclick="loadTcState()">Làm mới</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:155px;">Thời gian</th>
+            <th style="width:110px;">Nguồn</th>
+            <th style="width:120px;">Tác giả</th>
+            <th>Nội dung bài gốc</th>
+            <th>Câu đã comment</th>
+            <th style="width:90px;">Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="tc_historyBody"></tbody>
+      </table>
+    </section>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -834,15 +915,18 @@
       document.getElementById('tab-facebook').style.display = tab === 'facebook' ? 'grid' : 'none';
       document.getElementById('tab-instagram').style.display = tab === 'instagram' ? 'grid' : 'none';
       document.getElementById('tab-youtube').style.display = tab === 'youtube' ? 'grid' : 'none';
+      document.getElementById('tab-threads-comment').style.display = tab === 'threads-comment' ? 'grid' : 'none';
       document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
       document.getElementById('tabBtnFacebook').className = tab === 'facebook' ? 'primary' : 'outline';
       document.getElementById('tabBtnInstagram').className = tab === 'instagram' ? 'primary' : 'outline';
       document.getElementById('tabBtnYoutube').className = tab === 'youtube' ? 'primary' : 'outline';
+      document.getElementById('tabBtnThreadsComment').className = tab === 'threads-comment' ? 'primary' : 'outline';
       if (tab === 'threads') loadThreadsState();
       if (tab === 'facebook') loadFbState();
       if (tab === 'instagram') loadIgState();
       if (tab === 'youtube') loadYtState();
+      if (tab === 'threads-comment') loadTcState();
     }
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
@@ -1525,6 +1609,264 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 video YouTube (Dry Run)...' : 'Đã kích hoạt chạy thật YouTube.');
       await loadYtState();
+    }
+
+    let tcState = { config: {}, history: [], todayCount: 0, threadsCommentRunning: false, progress: {} };
+    let tcPollTimer = null;
+    let tcCards = [{ id: 'tpl_1', text: '', mediaList: [] }];
+
+    function normalizeTcCards(rawList) {
+      if (!Array.isArray(rawList) || rawList.length === 0) {
+        return [{ id: 'tpl_1', text: '', mediaList: [] }];
+      }
+      return rawList.map((item, idx) => {
+        if (typeof item === 'string') {
+          return { id: `tpl_${idx + 1}`, text: item, mediaList: [] };
+        }
+        let mediaList = [];
+        if (Array.isArray(item?.mediaList)) {
+          mediaList = item.mediaList
+            .filter((m) => m && m.mediaPath)
+            .map((m) => ({
+              mediaPath: String(m.mediaPath),
+              mediaName: String(m.mediaName || m.mediaPath.split('/').pop() || ''),
+              mediaType: String(m.mediaType || 'image')
+            }));
+        } else if (item?.mediaPath) {
+          mediaList = [{
+            mediaPath: String(item.mediaPath),
+            mediaName: String(item.mediaName || item.mediaPath.split('/').pop() || ''),
+            mediaType: String(item.mediaType || 'image')
+          }];
+        }
+        return {
+          id: item?.id || `tpl_${idx + 1}`,
+          text: String(item?.text || ''),
+          mediaList
+        };
+      });
+    }
+
+    function renderTcCards() {
+      const container = document.getElementById('tc_cardsContainer');
+      if (!container) return;
+      container.innerHTML = '';
+      tcCards.forEach((card, idx) => {
+        const div = document.createElement('div');
+        div.style.cssText = 'border:1px solid #d1d5db;border-radius:12px;padding:14px;background:#fff;';
+        const list = Array.isArray(card.mediaList) ? card.mediaList : [];
+        let mediaHtml = '';
+        if (list.length > 0) {
+          const thumbs = list.map((m, mIdx) => {
+            const mediaFileName = m.mediaPath ? m.mediaPath.split('/').pop() : '';
+            const previewUrl = mediaFileName ? `/api/threads-comment/media/${encodeURIComponent(mediaFileName)}` : '';
+            const inner = m.mediaType === 'video'
+              ? `<video src="${previewUrl}" controls style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block;"></video>`
+              : `<img src="${previewUrl}" alt="preview" style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block;" />`;
+            return `<div style="position:relative;display:inline-block;">
+              ${inner}
+              <button type="button" title="Xóa file này" onclick="removeTcMediaItem(${idx}, ${mIdx})" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#dc2626;color:#fff;font-size:13px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,0.3);">×</button>
+            </div>`;
+          }).join('');
+          mediaHtml = `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;">${thumbs}</div>`;
+        }
+        const countBadge = list.length > 0 ? `<span style="font-size:12px;color:var(--muted);font-weight:600;">${list.length}/10 file</span>` : '';
+        div.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong style="font-size:14px;">Mẫu #${idx + 1}</strong>
+            ${idx > 0 ? `<button type="button" class="outline" style="color:#dc2626;padding:4px 10px;font-size:12px;" onclick="removeTcCard(${idx})">Xóa mẫu</button>` : ''}
+          </div>
+          <textarea rows="3" placeholder="Viết câu trả lời... (nhấn Enter xuống dòng, hỗ trợ {A|B|C} và @username)" oninput="tcCards[${idx}].text = this.value" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:8px;padding:10px;font-family:inherit;resize:vertical;">${escapeHtml(card.text)}</textarea>
+          ${mediaHtml}
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
+            <label class="outline" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #d1d5db;cursor:pointer;font-size:13px;background:#f9fafb;">
+              <span>📎 Đính kèm thêm Ảnh / Video</span>
+              <input type="file" accept="image/*,video/*" multiple style="display:none;" onchange="uploadTcMedia(${idx}, this)" />
+            </label>
+            ${countBadge}
+            <button type="button" class="outline" style="padding:6px 12px;font-size:13px;" onclick="previewTcCardSpin(${idx})">Xem thử Spin</button>
+            <span id="tc_cardPreview_${idx}" style="font-size:12px;color:var(--success);font-weight:600;"></span>
+          </div>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    function addTcCard() {
+      tcCards.push({ id: `tpl_${Date.now()}`, text: '', mediaList: [] });
+      renderTcCards();
+    }
+
+    function removeTcCard(idx) {
+      if (tcCards.length <= 1) return;
+      tcCards.splice(idx, 1);
+      renderTcCards();
+    }
+
+    function removeTcMediaItem(cardIdx, mediaIdx) {
+      if (!tcCards[cardIdx] || !Array.isArray(tcCards[cardIdx].mediaList)) return;
+      tcCards[cardIdx].mediaList.splice(mediaIdx, 1);
+      renderTcCards();
+    }
+
+    function readFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Khong doc duoc file'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function uploadTcMedia(idx, inputEl) {
+      const files = Array.from(inputEl?.files || []);
+      if (files.length === 0) return;
+      if (!Array.isArray(tcCards[idx].mediaList)) tcCards[idx].mediaList = [];
+      const remaining = 10 - tcCards[idx].mediaList.length;
+      if (remaining <= 0) {
+        inputEl.value = '';
+        return showToast('Mỗi mẫu comment chỉ hỗ trợ tối đa 10 ảnh/video.');
+      }
+      const toUpload = files.slice(0, remaining);
+      if (files.length > remaining) {
+        showToast(`Chỉ thêm được ${remaining} file nữa (tối đa 10 file/mẫu).`);
+      }
+      let uploadedCount = 0;
+      for (const file of toUpload) {
+        try {
+          const dataBase64 = await readFileAsDataUrl(file);
+          const res = await fetch('/api/threads-comment/upload-media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileName: file.name, dataBase64 })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(`Lỗi tải ${file.name}: ${data.error || 'Không xác định'}`);
+            continue;
+          }
+          tcCards[idx].mediaList.push({
+            mediaPath: data.mediaPath,
+            mediaName: data.mediaName,
+            mediaType: data.mediaType
+          });
+          uploadedCount += 1;
+        } catch (err) {
+          showToast(`Lỗi tải ${file.name}: ${err.message}`);
+        }
+      }
+      inputEl.value = '';
+      renderTcCards();
+      if (uploadedCount > 0) showToast(`Đã đính kèm thêm ${uploadedCount} file.`);
+    }
+
+    function previewTcCardSpin(idx) {
+      const card = tcCards[idx];
+      if (!card || !card.text.trim()) {
+        return showToast('Mẫu này chưa có nội dung chữ để xem thử.');
+      }
+      let tpl = card.text;
+      while (/\{([^{}]+)\}/.test(tpl)) {
+        tpl = tpl.replace(/\{([^{}]+)\}/, (_, g) => {
+          const opts = g.split('|');
+          return opts[Math.floor(Math.random() * opts.length)] || '';
+        });
+      }
+      const el = document.getElementById(`tc_cardPreview_${idx}`);
+      if (el) el.textContent = `=> "${tpl.replace(/https?:\/\/\S+/gi, '').trim()}"`;
+    }
+
+    async function loadTcState() {
+      const res = await fetch('/api/threads-comment/status');
+      tcState = await res.json();
+      const c = tcState.config || {};
+      document.getElementById('tc_keywords').value = (c.keywords || []).join('\n');
+      document.getElementById('tc_minDelay').value = c.minDelayMinutes ?? 3;
+      document.getElementById('tc_maxDelay').value = c.maxDelayMinutes ?? 7;
+      document.getElementById('tc_maxSession').value = c.maxCommentsPerSession ?? 30;
+      document.getElementById('tc_maxDay').value = c.maxCommentsPerDay ?? 30;
+      document.getElementById('tc_maxPostAgeDays').value = c.maxPostAgeDays ?? 7;
+      tcCards = normalizeTcCards(c.commentTemplates);
+      renderTcCards();
+
+      const p = tcState.progress || {};
+      const statusText = tcState.threadsCommentRunning
+        ? p.phase === 'WAITING_DELAY'
+          ? `Đang chờ giãn cách ${p.waitSecondsLeft}s`
+          : 'Đang chạy'
+        : 'Đang nghỉ';
+      document.getElementById('tc_statsBadge').textContent =
+        `Hôm nay: ${tcState.todayCount || 0} / ${c.maxCommentsPerDay || 30} | ${statusText}`;
+
+      const btnDry = document.getElementById('tc_btnDryRun');
+      const btnReal = document.getElementById('tc_btnRealRun');
+      if (tcState.threadsCommentRunning) {
+        if (btnDry) btnDry.disabled = true;
+        if (btnReal) btnReal.disabled = true;
+        if (!tcPollTimer) tcPollTimer = setInterval(loadTcState, 3000);
+      } else {
+        if (btnDry) btnDry.disabled = false;
+        if (btnReal) btnReal.disabled = false;
+        if (tcPollTimer) { clearInterval(tcPollTimer); tcPollTimer = null; }
+      }
+
+      const tbody = document.getElementById('tc_historyBody');
+      tbody.innerHTML = '';
+      (tcState.history || []).slice(0, 50).forEach((item) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td style="font-size:11px;">${escapeHtml(item.commentedAt)}</td>
+          <td>${escapeHtml(item.keywordUsed)}</td>
+          <td>@${escapeHtml(item.authorUsername)}</td>
+          <td style="font-size:12px;">${escapeHtml(item.postSnippet)}</td>
+          <td style="font-size:12px;"><strong>${escapeHtml(item.commentText)}</strong></td>
+          <td>
+            <span class="badge ${escapeHtml(item.status === 'DRY_RUN' ? 'PENDING' : item.status)}">${escapeHtml(item.status)}</span>
+            ${item.status === 'FAILED' && item.errorMessage ? `<div style="color:#dc2626;font-size:11px;margin-top:4px;word-break:break-word;">${escapeHtml(item.errorMessage)}</div>` : ''}
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function saveTcConfig() {
+      const payload = {
+        keywords: document.getElementById('tc_keywords').value.split(/\r?\n|,/).map((s) => s.trim()).filter(Boolean),
+        minDelayMinutes: Number(document.getElementById('tc_minDelay').value),
+        maxDelayMinutes: Number(document.getElementById('tc_maxDelay').value),
+        maxCommentsPerSession: Number(document.getElementById('tc_maxSession').value),
+        maxCommentsPerDay: Number(document.getElementById('tc_maxDay').value),
+        maxPostAgeDays: Number(document.getElementById('tc_maxPostAgeDays').value) || 7,
+        commentTemplates: tcCards.map((c, idx) => ({
+          id: c.id || `tpl_${idx + 1}`,
+          text: String(c.text || ''),
+          mediaList: Array.isArray(c.mediaList) ? c.mediaList : []
+        }))
+      };
+      const res = await fetch('/api/threads-comment/config', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast('Đã lưu cấu hình Threads Auto-Comment.');
+      await loadTcState();
+    }
+
+    async function triggerTcRun(dryRun) {
+      if (!dryRun && !confirm('Bạn chắc chắn muốn BẮT ĐẦU đi comment dạo thật trên Threads?')) return;
+      const res = await fetch('/api/threads-comment/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(`Lỗi: ${data.error}`);
+      showToast(dryRun ? 'Đang chạy thử 1 bài (Dry Run)...' : 'Đã bắt đầu đi comment dạo Threads.');
+      await loadTcState();
+    }
+
+    async function stopTcRun() {
+      await fetch('/api/threads-comment/stop', { method: 'POST' });
+      showToast('Đã gửi tín hiệu dừng khẩn cấp.');
+      await loadTcState();
     }
 
     loadState();

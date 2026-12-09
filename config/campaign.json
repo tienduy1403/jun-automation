@@ -1,10 +1,10 @@
 {
-  "startTime": "2026-12-06T22:30:00+07:00",
-  "intervalMinutesMin": 60,
-  "intervalMinutesMax": 120,
-  "jitterMinutesMax": 8,
+  "startTime": "2026-12-09T15:45:00+07:00",
+  "intervalMinutesMin": 180,
+  "intervalMinutesMax": 360,
+  "jitterMinutesMax": 10,
   "fixedProducts": [
-    "T45"
+    "[Tặng Charm] Túi Xách Nữ Tote Da Lộn Vintage Size 30 Đeo Vai Dung Tích Lớn Kèm Charm Thanh Lịch D05"
   ],
   "defaultCaption": "Sản phẩm chất lượng, bấm vào giỏ hàng để xem chi tiết nhé!",
   "shopeeUploadUrl": "https://banhang.shopee.vn/creator-center/video-upload/upload",
@@ -12,6 +12,6 @@
   "uploadTimeoutMs": 180000,
   "keepSourceFiles": true,
   "actionDelayMs": 1200,
-  "productMatchMode": "first",
+  "productMatchMode": "exact",
   "headless": false
 }

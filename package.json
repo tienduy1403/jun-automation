@@ -33,7 +33,9 @@
     "youtube:login": "node src/index.js youtube:login",
     "youtube:scan": "node src/index.js youtube:scan",
     "youtube:run": "node src/index.js youtube:run",
-    "youtube:run:dry": "node src/index.js youtube:run --dry-run --limit 1"
+    "youtube:run:dry": "node src/index.js youtube:run --dry-run --limit 1",
+    "threads:comment": "node src/index.js threads:comment",
+    "threads:comment:dry": "node src/index.js threads:comment --dry-run --limit 1"
   },
   "dependencies": {
     "playwright": "^1.49.0"
