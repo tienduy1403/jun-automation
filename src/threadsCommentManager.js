@@ -103,13 +103,61 @@ function getVnDateString(date = new Date()) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+const DEFAULT_EXCLUDE_KEYWORDS = [
+  'shopee',
+  'lazada',
+  'tiktok',
+  'link bio',
+  'pass',
+  'thanh lý',
+  'tuyển sỉ',
+  'ctv',
+  'aff',
+  'http'
+];
+
+const DEFAULT_AI_TARGET_PROMPT =
+  'Ưu tiên 8-10 điểm (HIGH_INTENT): Người dùng thật đang trực tiếp hỏi mua, xin gợi ý, xin link, phân vân chọn mẫu hoặc tìm quà tặng liên quan đến túi xách, túi tote, túi đi học/đi làm, túi đựng mỹ phẩm, phụ kiện thời trang nữ. Mức 6-7 điểm (MEDIUM_INTENT): Bài chia sẻ outfit, đồ đi học/đi làm hoặc thảo luận mua sắm tự nhiên có tương tác thật mà comment gợi ý túi/quà tặng vẫn hợp ngữ cảnh. Loại thẳng 1-5 điểm (LOW_OR_SPAM): Bài của shop/người bán tự PR hoặc thả link affiliate, bài pass/thanh lý đồ cũ, bài than thở tâm sự cá nhân không liên quan mua sắm, bài câu tương tác nhảm hoặc nội dung quá mơ hồ vô nghĩa.';
+
+function applyQualityFilterDefaults(cfg) {
+  if (!cfg.discoveryMode) cfg.discoveryMode = 'feed';
+  const age = Number(cfg.maxPostAgeDays);
+  cfg.maxPostAgeDays = Number.isFinite(age) ? Math.min(365, Math.max(1, Math.round(age))) : 7;
+
+  const minLikes = Number(cfg.minLikes);
+  cfg.minLikes = Number.isFinite(minLikes) ? Math.max(0, Math.round(minLikes)) : 2;
+
+  const minReplies = Number(cfg.minReplies);
+  cfg.minReplies = Number.isFinite(minReplies) ? Math.max(0, Math.round(minReplies)) : 1;
+
+  const minTextLength = Number(cfg.minTextLength);
+  cfg.minTextLength = Number.isFinite(minTextLength) ? Math.max(0, Math.round(minTextLength)) : 1;
+
+  cfg.skipDefaultAvatar = cfg.skipDefaultAvatar === true;
+  cfg.aiFilterEnabled = cfg.aiFilterEnabled !== false;
+  const aiMinScore = Number(cfg.aiMinScore);
+  cfg.aiMinScore = Number.isFinite(aiMinScore) ? Math.min(10, Math.max(1, Math.round(aiMinScore))) : 7;
+  cfg.geminiApiKey = typeof cfg.geminiApiKey === 'string' ? cfg.geminiApiKey.trim() : '';
+  cfg.aiTargetPrompt =
+    typeof cfg.aiTargetPrompt === 'string' && cfg.aiTargetPrompt.trim()
+      ? cfg.aiTargetPrompt.trim()
+      : DEFAULT_AI_TARGET_PROMPT;
+
+  if (Array.isArray(cfg.excludeKeywords)) {
+    cfg.excludeKeywords = cfg.excludeKeywords.map((k) => String(k).trim()).filter(Boolean);
+  } else if (typeof cfg.excludeKeywords === 'string') {
+    cfg.excludeKeywords = cfg.excludeKeywords.split(',').map((k) => k.trim()).filter(Boolean);
+  } else {
+    cfg.excludeKeywords = [...DEFAULT_EXCLUDE_KEYWORDS];
+  }
+  return cfg;
+}
+
 async function loadCommentConfig() {
   const raw = await fs.readFile(COMMENT_CONFIG_FILE, 'utf8');
   const parsed = JSON.parse(raw);
   parsed.commentTemplates = normalizeTemplates(parsed.commentTemplates);
-  const age = Number(parsed.maxPostAgeDays);
-  parsed.maxPostAgeDays = Number.isFinite(age) ? Math.min(365, Math.max(1, Math.round(age))) : 7;
-  return parsed;
+  return applyQualityFilterDefaults(parsed);
 }
 
 async function saveCommentConfig(partial) {
@@ -121,8 +169,7 @@ async function saveCommentConfig(partial) {
   if (Array.isArray(updated.commentTemplates)) {
     updated.commentTemplates = normalizeTemplates(updated.commentTemplates);
   }
-  const age = Number(updated.maxPostAgeDays);
-  updated.maxPostAgeDays = Number.isFinite(age) ? Math.min(365, Math.max(1, Math.round(age))) : 7;
+  applyQualityFilterDefaults(updated);
   await fs.writeFile(COMMENT_CONFIG_FILE, JSON.stringify(updated, null, 2) + '\n', 'utf8');
   return updated;
 }

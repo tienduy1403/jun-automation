@@ -116,25 +116,145 @@ function isPostWithinAgeLimit(datetimeAttr, timeText, maxPostAgeDays) {
   return { ok: false, reason: `dinh dang la: ${txt}` };
 }
 
-async function collectPostsFromPage(page, keywordUsed, selfUsername, maxNeeded, maxPostAgeDays = 7) {
+function stripVietnameseTones(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
+}
+
+async function collectPostsFromPage(page, keywordUsed, selfUsername, maxNeeded, filterCfg = {}) {
+  const maxPostAgeDays = Number(filterCfg.maxPostAgeDays) || 7;
+  const minLikes = Number.isFinite(Number(filterCfg.minLikes)) ? Math.max(0, Number(filterCfg.minLikes)) : 2;
+  const minReplies = Number.isFinite(Number(filterCfg.minReplies)) ? Math.max(0, Number(filterCfg.minReplies)) : 1;
+  const minTextLength = Number.isFinite(Number(filterCfg.minTextLength)) ? Math.max(0, Number(filterCfg.minTextLength)) : 15;
+  const skipDefaultAvatar = filterCfg.skipDefaultAvatar === true;
+  const excludeKeywords = Array.isArray(filterCfg.excludeKeywords)
+    ? filterCfg.excludeKeywords.map((k) => String(k).trim().toLowerCase()).filter(Boolean)
+    : [];
+  const targetKeywords = Array.isArray(filterCfg.targetKeywords)
+    ? filterCfg.targetKeywords.map((k) => String(k).trim().toLowerCase()).filter(Boolean)
+    : [];
+
   const collected = [];
   const seen = new Set();
 
-  for (let scroll = 0; scroll < 3; scroll += 1) {
+  const maxScrolls = Number(filterCfg.maxScrolls) || 3;
+  for (let scroll = 0; scroll < maxScrolls; scroll += 1) {
     const items = await page.evaluate(() => {
-      const links = Array.from(document.querySelectorAll('a[href*="/post/"]'));
+      function parseMetric(raw) {
+        const s = String(raw || '').trim().toLowerCase().replace(/\s+/g, '');
+        if (!s) return 0;
+        const m = s.match(/(\d+(?:[.,]\d+)?)(tr|[kmn])?/i);
+        if (!m) return 0;
+        let num = parseFloat(m[1].replace(',', '.'));
+        if (!Number.isFinite(num)) return 0;
+        const unit = (m[2] || '').toLowerCase();
+        if (unit === 'k' || unit === 'n') num *= 1000;
+        else if (unit === 'm' || unit === 'tr') num *= 1000000;
+        return Math.round(num);
+      }
+
+      const allLinks = Array.from(document.querySelectorAll('a[href*="/post/"]'));
+      const links = allLinks.filter((a) => a.querySelector('time'));
+      if (links.length === 0) links.push(...allLinks);
       return links.map((a) => {
         const href = a.getAttribute('href') || '';
-        const container = a.closest('div[data-pressable-container="true"], article, div');
-        let datetimeAttr = '';
-        let timeText = '';
-        let snippet = '';
-        if (container) {
-          const timeEl = container.querySelector('time');
-          if (timeEl) {
-            datetimeAttr = timeEl.getAttribute('datetime') || '';
-            timeText = (timeEl.innerText || '').trim();
+        const directTimeEl = a.querySelector('time') || (a.parentElement && a.parentElement.querySelector('time'));
+        let datetimeAttr = directTimeEl ? (directTimeEl.getAttribute('datetime') || '') : '';
+        let timeText = directTimeEl ? (directTimeEl.innerText || '').trim() : '';
+
+        let container = null;
+        let el = a.parentElement;
+        let depth = 0;
+        while (el && el !== document.body && depth < 14) {
+          const otherTimeLinks = Array.from(el.querySelectorAll('a[href*="/post/"]')).filter(
+            (lnk) => lnk !== a && lnk.querySelector('time')
+          );
+          if (otherTimeLinks.length > 0) break;
+          if (
+            el.querySelector('svg[aria-label*="Thích" i], svg[aria-label*="Like" i], [aria-label*="Thích" i], [aria-label*="Like" i]') &&
+            (el.innerText || '').trim().length > 30
+          ) {
+            container = el;
+            break;
           }
+          el = el.parentElement;
+          depth += 1;
+        }
+        if (!container || (container.innerText || '').trim().length < 15) {
+          const fallbackNode = a.closest('div[data-pressable-container="true"]') || a.closest('article');
+          if (fallbackNode && (fallbackNode.innerText || '').trim().length >= 15) {
+            container = fallbackNode;
+          } else {
+            let cur = a.parentElement;
+            let best = container || fallbackNode;
+            for (let d = 0; d < 8 && cur && cur !== document.body; d += 1) {
+              const postTimeLinks = Array.from(cur.querySelectorAll('a[href*="/post/"]')).filter((lnk) => lnk.querySelector('time'));
+              if (postTimeLinks.length > 2) break;
+              if ((cur.innerText || '').trim().length >= 15) {
+                best = cur;
+              }
+              cur = cur.parentElement;
+            }
+            container = best;
+          }
+        }
+        let snippet = '';
+        let likesCount = 0;
+        let repliesCount = 0;
+        let hasDefaultAvatar = false;
+
+        if (container) {
+          if (!datetimeAttr && !timeText) {
+            const timeEl = container.querySelector('time');
+            if (timeEl) {
+              datetimeAttr = timeEl.getAttribute('datetime') || '';
+              timeText = (timeEl.innerText || '').trim();
+            }
+          }
+
+          const actionBtns = Array.from(container.querySelectorAll('[role="button"]'));
+          for (const btn of actionBtns) {
+            const childLabels = Array.from(btn.querySelectorAll('[aria-label]'))
+              .map((el) => el.getAttribute('aria-label') || '')
+              .join(' ');
+            const label = `${btn.getAttribute('aria-label') || ''} ${childLabels}`.toLowerCase();
+            const txt = (btn.innerText || btn.textContent || '').trim();
+            const parentTxt = btn.parentElement ? (btn.parentElement.innerText || btn.parentElement.textContent || '').trim() : '';
+            const grandParentTxt =
+              btn.parentElement && btn.parentElement.parentElement
+                ? (btn.parentElement.parentElement.innerText || btn.parentElement.parentElement.textContent || '').trim()
+                : '';
+            const metricSource = txt || parentTxt || grandParentTxt;
+            if (/thích|like/.test(label)) {
+              likesCount = Math.max(likesCount, parseMetric(metricSource));
+            } else if (/trả lời|reply|bình luận|comment/.test(label)) {
+              repliesCount = Math.max(repliesCount, parseMetric(metricSource));
+            }
+          }
+
+          const imgs = Array.from(container.querySelectorAll('img'));
+          const avatarImg = imgs.find((im) => {
+            const alt = (im.getAttribute('alt') || '').toLowerCase();
+            return alt.includes('ảnh đại diện') || alt.includes('profile picture') || alt.includes('avatar');
+          }) || imgs[0];
+          if (!avatarImg) {
+            hasDefaultAvatar = true;
+          } else {
+            const src = (avatarImg.getAttribute('src') || '').toLowerCase();
+            if (
+              !src ||
+              src.includes('44884218_345707102882519_2446069589734326272_n') ||
+              src.includes('default_profile') ||
+              src.includes('ig_profile_pic_default')
+            ) {
+              hasDefaultAvatar = true;
+            }
+          }
+
           const authorMatch = href.match(/\/@([^/]+)\/post\//i);
           const author = authorMatch ? authorMatch[1].toLowerCase() : '';
           const parts = Array.from(container.querySelectorAll('[dir="auto"], span, p'))
@@ -144,14 +264,38 @@ async function collectPostsFromPage(page, keywordUsed, selfUsername, maxNeeded, 
               if (!t || t.length < 3) return false;
               if (author && t.toLowerCase() === author) return false;
               if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(t)) return false;
-              if (/^\d+(\.\d+)?[kKmM]?$/.test(t)) return false;
+              if (/^\d+(\.\d+)?[kKmMnN]?$/.test(t)) return false;
               if (/^(trả lời|reply|thích|like|đăng lại|repost|chia sẻ|share)$/i.test(t)) return false;
               return true;
             });
           const uniqueParts = Array.from(new Set(parts));
           snippet = uniqueParts.join(' ').slice(0, 120).trim();
+          if (!snippet) {
+            const rawLines = (container.innerText || '')
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter((t) => {
+                if (!t || t.length < 3) return false;
+                if (author && t.toLowerCase() === author) return false;
+                if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(t)) return false;
+                if (/^\d+\s*(s|giây|m|p|phút|h|giờ|d|ngày|w|tuần)$/i.test(t)) return false;
+                if (/^\d+(\.\d+)?[kKmMnN]?$/.test(t)) return false;
+                if (/^(trả lời|reply|thích|like|đăng lại|repost|chia sẻ|share)$/i.test(t)) return false;
+                return true;
+              });
+            snippet = rawLines.join(' ').slice(0, 120).trim();
+          }
         }
-        return { href, datetimeAttr, timeText, snippet: snippet || '[Bài viết chỉ có ảnh/video]' };
+        return {
+          href,
+          datetimeAttr,
+          timeText,
+          likesCount,
+          repliesCount,
+          hasDefaultAvatar,
+          rawTextLength: snippet.length,
+          snippet: snippet || '[Bài viết chỉ có ảnh/video]'
+        };
       });
     });
 
@@ -160,30 +304,70 @@ async function collectPostsFromPage(page, keywordUsed, selfUsername, maxNeeded, 
       if (!norm.includes('/post/') || seen.has(norm)) continue;
       seen.add(norm);
 
+      const authorMatch = norm.match(/\/@([^/]+)\/post\//i);
+      const author = authorMatch ? authorMatch[1] : '';
+      if (selfUsername && author.toLowerCase() === selfUsername.toLowerCase()) continue;
+      if (await isPostAlreadyCommented(norm)) continue;
+
       const ageCheck = isPostWithinAgeLimit(item.datetimeAttr, item.timeText, maxPostAgeDays);
       if (!ageCheck.ok) {
         await writeLog('INFO', `[SKIP] Bo qua bai cu (${ageCheck.reason}): ${norm}`);
         continue;
       }
 
-      const authorMatch = norm.match(/\/@([^/]+)\/post\//i);
-      const author = authorMatch ? authorMatch[1] : '';
-      if (selfUsername && author.toLowerCase() === selfUsername.toLowerCase()) continue;
-      if (await isPostAlreadyCommented(norm)) continue;
+      const haystack = `${item.snippet} ${author}`.toLowerCase();
+      if (targetKeywords.length > 0) {
+        const snippetLower = item.snippet.toLowerCase();
+        const snippetNoTone = stripVietnameseTones(snippetLower);
+        const matchedTarget = targetKeywords.find(
+          (kw) => snippetLower.includes(kw) || snippetNoTone.includes(stripVietnameseTones(kw))
+        );
+        if (!matchedTarget) {
+          await writeLog('INFO', `[SKIP] Bai Newfeed khong chua tu khoa muc tieu: ${norm}`);
+          continue;
+        }
+      }
+
+      const matchedExclude = excludeKeywords.find((kw) => haystack.includes(kw));
+      if (matchedExclude) {
+        await writeLog('INFO', `[SKIP] Bo qua bai chua tu khoa loai tru ("${matchedExclude}"): ${norm}`);
+        continue;
+      }
+      if (item.rawTextLength === 0) {
+        await writeLog('INFO', `[SKIP] Bo qua bai rong (0 ky tu): ${norm}`);
+        continue;
+      }
+      if (skipDefaultAvatar && (item.hasDefaultAvatar || /^user\d{6,}$/i.test(author) || /\d{8,}/.test(author))) {
+        await writeLog('INFO', `[SKIP] Bo qua nick clone/avatar mac dinh (@${author}): ${norm}`);
+        continue;
+      }
+
+      if (item.likesCount < minLikes) {
+        await writeLog('INFO', `[SKIP] Bo qua bai it tim (${item.likesCount} < ${minLikes}): ${norm}`);
+        continue;
+      }
+      if (item.repliesCount < minReplies) {
+        await writeLog('INFO', `[SKIP] Bo qua bai it binh luan (${item.repliesCount} < ${minReplies}): ${norm}`);
+        continue;
+      }
 
       collected.push({
         postUrl: norm,
         postId: extractPostId(norm),
         authorUsername: author,
         postSnippet: item.snippet,
+        likesCount: item.likesCount || 0,
+        repliesCount: item.repliesCount || 0,
         keywordUsed
       });
 
       if (collected.length >= maxNeeded) return collected;
     }
 
-    await page.mouse.wheel(0, 900);
-    await new Promise((r) => setTimeout(r, 1200));
+    const scrollPx = 700 + Math.floor(Math.random() * 400);
+    const scrollWaitMs = 1500 + Math.floor(Math.random() * 1500);
+    await page.mouse.wheel(0, scrollPx);
+    await new Promise((r) => setTimeout(r, scrollWaitMs));
   }
   return collected;
 }
@@ -381,6 +565,94 @@ async function commentOnPost(context, post, templateObj, dryRun) {
   }
 }
 
+async function callGeminiModel(modelName, apiKey, promptText) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: promptText }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1
+        }
+      })
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP_${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    return JSON.parse(rawText);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMinScore = 7) {
+  const minScore = Math.min(10, Math.max(1, Number(aiMinScore) || 7));
+  const itemsForAi = batch.map((p, idx) => ({
+    id: `post_${idx + 1}`,
+    author: p.authorUsername,
+    likesCount: p.likesCount || 0,
+    repliesCount: p.repliesCount || 0,
+    text: p.postSnippet
+  }));
+  const promptText = [
+    `Nhiệm vụ: Chấm điểm chất lượng (1-10) và phân loại ý định từng bài viết Threads bên dưới theo tiêu chí sau:`,
+    targetPrompt,
+    `Trả về JSON array thuần với đúng cấu trúc: [{"id":"post_1","score":9,"intent":"HIGH_INTENT","reason":"lý do ngắn gọn bằng tiếng Việt"}].`,
+    `Danh sách bài viết:`,
+    JSON.stringify(itemsForAi)
+  ].join('\n\n');
+
+  let results;
+  try {
+    results = await callGeminiModel('gemini-3-flash-preview', apiKey, promptText);
+  } catch (err) {
+    if (err.status === 404 || err.status === 503) {
+      results = await callGeminiModel('gemini-flash-latest', apiKey, promptText);
+    } else {
+      throw err;
+    }
+  }
+  if (!Array.isArray(results)) {
+    throw new Error('GEMINI_INVALID_JSON_ARRAY');
+  }
+  const mapById = new Map(results.map((r) => [String(r.id), r]));
+  const passed = [];
+  for (let i = 0; i < batch.length; i += 1) {
+    const p = batch[i];
+    const r = mapById.get(`post_${i + 1}`);
+    const score = r && Number.isFinite(Number(r.score)) ? Number(r.score) : 0;
+    const intent = r && r.intent ? String(r.intent) : 'LOW_OR_SPAM';
+    const reason = (r && r.reason) || 'Khong phu hop tieu chi';
+    if (score >= minScore && intent !== 'LOW_OR_SPAM') {
+      await writeLog('INFO', `[AI PASS ${score}/10] @${p.authorUsername} — ${reason}`);
+      passed.push(p);
+    } else {
+      await writeLog('INFO', `[AI SKIP ${score}/10] @${p.authorUsername} — ${reason}`);
+    }
+  }
+  return passed;
+}
+
+function filterByKeywordsFallback(list, keywords) {
+  if (!Array.isArray(keywords) || keywords.length === 0) return list;
+  const kwLower = keywords.map((k) => String(k).trim().toLowerCase()).filter(Boolean);
+  return list.filter((p) => {
+    const sLow = String(p.postSnippet || '').toLowerCase();
+    const sNoTone = stripVietnameseTones(sLow);
+    return kwLower.some((kw) => sLow.includes(kw) || sNoTone.includes(stripVietnameseTones(kw)));
+  });
+}
+
 async function runThreadsAutoComment(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const cfg = await loadCommentConfig();
@@ -432,33 +704,96 @@ async function runThreadsAutoComment(options = {}) {
     const candidates = [];
     const keywords = shuffleArray(Array.isArray(cfg.keywords) ? cfg.keywords : []);
 
-    const maxPostAgeDays = Number(cfg.maxPostAgeDays) || 7;
+    const useAi = Boolean(cfg.aiFilterEnabled !== false && cfg.geminiApiKey && String(cfg.geminiApiKey).trim());
+    const tier1Target = useAi ? Math.max(targetCount * 3, 10) : targetCount;
 
-    // Pha 1: Tim kiem theo tu khoa
-    for (const kw of keywords) {
-      if (stopRequested || candidates.length >= targetCount) break;
-      await writeLog('INFO', `[Auto-Comment] Dang tim tu khoa: "${kw}" (toi da ${maxPostAgeDays} ngay)`);
-      await navPage.goto(`https://www.threads.com/search?q=${encodeURIComponent(kw)}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await new Promise((r) => setTimeout(r, 1500));
-      const recentTab = navPage
-        .locator('[role="tab"], a, [role="button"]')
-        .filter({ hasText: /^(Gần đây|Recent)$/i })
-        .first();
-      if (await recentTab.isVisible().catch(() => false)) {
-        await recentTab.click().catch(() => {});
+    const baseFilterCfg = {
+      maxPostAgeDays: Number(cfg.maxPostAgeDays) || 7,
+      minLikes: Number.isFinite(Number(cfg.minLikes)) ? Number(cfg.minLikes) : 2,
+      minReplies: Number.isFinite(Number(cfg.minReplies)) ? Number(cfg.minReplies) : 1,
+      minTextLength: Number.isFinite(Number(cfg.minTextLength)) ? Number(cfg.minTextLength) : 15,
+      skipDefaultAvatar: cfg.skipDefaultAvatar === true,
+      excludeKeywords: Array.isArray(cfg.excludeKeywords) ? cfg.excludeKeywords : [],
+      targetKeywords: useAi ? [] : keywords
+    };
+
+    const tier1Pool = [];
+    const addUniqueTier1 = (list) => {
+      for (const p of list) {
+        if (!tier1Pool.some((c) => c.postUrl === p.postUrl) && !candidates.some((c) => c.postUrl === p.postUrl)) {
+          tier1Pool.push(p);
+        }
+      }
+    };
+
+    const runFeedPass = async (passFilter, maxScrolls, shouldReload) => {
+      const passCfg = { ...passFilter, maxScrolls };
+      if (shouldReload) {
+        await navPage.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 2000));
+      } else {
+        await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
         await new Promise((r) => setTimeout(r, 2000));
       }
-      const found = await collectPostsFromPage(navPage, kw, selfUsername, targetCount - candidates.length, maxPostAgeDays);
-      candidates.push(...found);
+      await writeLog(
+        'INFO',
+        `[Auto-Comment] Dang luot Newfeed trang chu (${useAi ? 'che do AI Gemini' : `tu khoa: ${keywords.length || 'tat ca'}`}, minLikes=${passCfg.minLikes}, minReplies=${passCfg.minReplies}, toi da ${passCfg.maxPostAgeDays} ngay)...`
+      );
+      addUniqueTier1(await collectPostsFromPage(navPage, 'FEED', selfUsername, tier1Target - tier1Pool.length, passCfg));
+    };
+
+    for (let cycle = 0; cycle < 2 && !stopRequested && tier1Pool.length < tier1Target; cycle += 1) {
+      // Vong 1: Nguong chuan tren Newfeed
+      await runFeedPass(baseFilterCfg, 15, cycle > 0);
+
+      // Vong 2: Noi long nhe tren Newfeed
+      if (!stopRequested && tier1Pool.length < tier1Target && (baseFilterCfg.minLikes > 1 || baseFilterCfg.minReplies > 0)) {
+        await writeLog('INFO', '[FALLBACK] Chưa đủ bài ở ngưỡng chuẩn trên Newfeed, nới lỏng ngưỡng tương tác xuống minLikes=1, minReplies=0...');
+        await runFeedPass({ ...baseFilterCfg, minLikes: 1, minReplies: 0 }, 15, true);
+      }
+
+      // Vong 3: Vet bai moi hop le cuoi cung tren Newfeed
+      if (!stopRequested && tier1Pool.length < tier1Target && (baseFilterCfg.minLikes > 0 || baseFilterCfg.minReplies > 0)) {
+        await writeLog('INFO', '[FALLBACK] Tiếp tục nới lỏng ngưỡng tương tác xuống minLikes=0, minReplies=0 trên Newfeed...');
+        await runFeedPass({ ...baseFilterCfg, minLikes: 0, minReplies: 0 }, 20, true);
+      }
+
+      if (!stopRequested && tier1Pool.length === 0 && cycle === 0) {
+        await writeLog('WARN', '[Auto-Comment] Chua tim thay bai hop le tren Newfeed trong chu ky 1, tam nghi 15s roi lam moi Feed thu lai...');
+        await waitWithStop(15);
+      }
     }
 
-    // Pha 2: Luot bang tin trang chu neu chua du chi tieu
-    if (!stopRequested && candidates.length < targetCount) {
-      await writeLog('INFO', '[Auto-Comment] Chuyen sang luot Bang tin trang chu (Feed)...');
-      await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await new Promise((r) => setTimeout(r, 2000));
-      const foundFeed = await collectPostsFromPage(navPage, 'FEED', selfUsername, targetCount - candidates.length, maxPostAgeDays);
-      candidates.push(...foundFeed);
+    if (useAi && tier1Pool.length > 0) {
+      for (let i = 0; i < tier1Pool.length && candidates.length < targetCount && !stopRequested; i += 8) {
+        const batch = tier1Pool.slice(i, i + 8);
+        try {
+          const aiPassed = await filterCandidatesWithGeminiBatch(
+            batch,
+            String(cfg.geminiApiKey).trim(),
+            cfg.aiTargetPrompt,
+            cfg.aiMinScore
+          );
+          for (const p of aiPassed) {
+            if (candidates.length < targetCount) candidates.push(p);
+          }
+        } catch (aiErr) {
+          await writeLog('WARN', `[AI] Chuyen sang loc tu khoa thuong (ly do: ${aiErr.message || 'API loi'})`);
+          const fb = filterByKeywordsFallback(tier1Pool.slice(i), keywords);
+          for (const p of fb) {
+            if (candidates.length < targetCount) candidates.push(p);
+          }
+          break;
+        }
+      }
+    } else {
+      for (const p of tier1Pool) {
+        if (candidates.length < targetCount) candidates.push(p);
+      }
+    }
+
+    if (candidates.length === 0) {
+      await writeLog('WARN', '[Auto-Comment] Da luot va lam moi Newfeed nhung khong co bai moi hop le khop tieu chi.');
     }
 
     await navPage.close().catch(() => {});
