@@ -10,6 +10,7 @@ const {
   toLocalISOString
 } = require('./queueManager');
 const { launchShopeePersistentContext } = require('./recordShopee');
+const { minimizeBrowserWindow } = require('./browserWindowHelper');
 
 const ARCHIVE_DIR = path.join(ROOT_DIR, 'archive');
 const LOGS_DIR = path.join(ROOT_DIR, 'logs');
@@ -478,6 +479,7 @@ async function runShopeeQueue(options = {}) {
       await existingPages[i].close().catch(() => {});
     }
   }
+  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
 
   let consecutiveErrors = 0;
   let processed = 0;
