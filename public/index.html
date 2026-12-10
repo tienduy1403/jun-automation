@@ -602,7 +602,7 @@
       </div>
       <div class="grid-2">
         <div>
-          <label>Từ khóa tìm kiếm (mỗi dòng 1 từ khóa)</label>
+          <label>Từ khóa lọc bài trên Newfeed (mỗi dòng 1 từ khóa — để trống nếu lấy tất cả)</label>
           <textarea id="tc_keywords" rows="3" placeholder="túi tote&#10;túi đi học&#10;outfit đi làm"></textarea>
         </div>
         <div style="display:grid;gap:8px;">
@@ -628,6 +628,47 @@
             <div style="flex:1;">
               <label>Chỉ comment bài trong vòng (ngày)</label>
               <input type="number" id="tc_maxPostAgeDays" min="1" max="365" value="7" />
+            </div>
+          </div>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #e5e7eb;">
+            <strong style="font-size:13px;display:block;margin-bottom:6px;">Bộ lọc chất lượng bài viết</strong>
+            <div style="display:flex;gap:8px;">
+              <div style="flex:1;">
+                <label>Tối thiểu lượt thích (Tim)</label>
+                <input type="number" id="tc_minLikes" min="0" value="2" />
+              </div>
+              <div style="flex:1;">
+                <label>Tối thiểu bình luận (Reply)</label>
+                <input type="number" id="tc_minReplies" min="0" value="1" />
+              </div>
+            </div>
+            <div style="margin-top:8px;">
+              <label>Từ khóa loại trừ bài seeding/rác (cách nhau dấu phẩy)</label>
+              <input type="text" id="tc_excludeKeywords" placeholder="shopee, lazada, tiktok, link bio, pass, thanh lý..." />
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;font-size:13px;">
+              <input type="checkbox" id="tc_skipDefaultAvatar" checked /> Bỏ qua tài khoản clone / chưa đổi avatar mặc định
+            </label>
+          </div>
+          <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #e5e7eb;">
+            <strong style="font-size:13px;display:block;margin-bottom:6px;">Bộ lọc AI thông minh (Gemini Flash)</strong>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-bottom:8px;cursor:pointer;font-size:13px;">
+              <input type="checkbox" id="tc_aiFilterEnabled" checked /> Bật bộ lọc ngữ cảnh bằng Gemini AI (chấm theo lô 5–10 bài, tự fallback về từ khóa nếu không dùng)
+            </label>
+            <div style="margin-bottom:8px;">
+              <label>Gemini API Key</label>
+              <div style="display:flex;gap:6px;">
+                <input type="password" id="tc_geminiApiKey" placeholder="AIza..." style="flex:1;" />
+                <button type="button" class="outline" style="padding:6px 10px;font-size:12px;" onclick="const i=document.getElementById('tc_geminiApiKey');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'Hiện':'Ẩn';">Hiện</button>
+              </div>
+            </div>
+            <div style="margin-bottom:8px;">
+              <label>Điểm chất lượng AI tối thiểu (1–10, gợi ý 7–8)</label>
+              <input type="number" id="tc_aiMinScore" min="1" max="10" value="7" />
+            </div>
+            <div>
+              <label>Tiêu chí khách hàng mục tiêu để AI chọn bài</label>
+              <textarea id="tc_aiTargetPrompt" rows="3" placeholder="Mô tả khách hàng mục tiêu..."></textarea>
             </div>
           </div>
         </div>
@@ -1868,6 +1909,14 @@
         document.getElementById('tc_maxSession').value = c.maxCommentsPerSession ?? 30;
         document.getElementById('tc_maxDay').value = c.maxCommentsPerDay ?? 30;
         document.getElementById('tc_maxPostAgeDays').value = c.maxPostAgeDays ?? 7;
+        document.getElementById('tc_minLikes').value = c.minLikes ?? 2;
+        document.getElementById('tc_minReplies').value = c.minReplies ?? 1;
+        document.getElementById('tc_excludeKeywords').value = Array.isArray(c.excludeKeywords) ? c.excludeKeywords.join(', ') : '';
+        document.getElementById('tc_skipDefaultAvatar').checked = c.skipDefaultAvatar !== false;
+        document.getElementById('tc_aiFilterEnabled').checked = c.aiFilterEnabled !== false;
+        document.getElementById('tc_aiMinScore').value = c.aiMinScore ?? 7;
+        document.getElementById('tc_geminiApiKey').value = c.geminiApiKey || '';
+        document.getElementById('tc_aiTargetPrompt').value = c.aiTargetPrompt || '';
         tcCards = normalizeTcCards(c.commentTemplates);
         renderTcCards();
       }
@@ -1920,6 +1969,14 @@
         maxCommentsPerSession: Number(document.getElementById('tc_maxSession').value),
         maxCommentsPerDay: Number(document.getElementById('tc_maxDay').value),
         maxPostAgeDays: Number(document.getElementById('tc_maxPostAgeDays').value) || 7,
+        minLikes: Number(document.getElementById('tc_minLikes').value),
+        minReplies: Number(document.getElementById('tc_minReplies').value),
+        excludeKeywords: document.getElementById('tc_excludeKeywords').value.split(',').map((s) => s.trim()).filter(Boolean),
+        skipDefaultAvatar: document.getElementById('tc_skipDefaultAvatar').checked,
+        aiFilterEnabled: document.getElementById('tc_aiFilterEnabled').checked,
+        aiMinScore: Number(document.getElementById('tc_aiMinScore').value) || 7,
+        geminiApiKey: document.getElementById('tc_geminiApiKey').value.trim(),
+        aiTargetPrompt: document.getElementById('tc_aiTargetPrompt').value.trim(),
         commentTemplates: tcCards.map((c, idx) => ({
           id: c.id || `tpl_${idx + 1}`,
           text: String(c.text || ''),
