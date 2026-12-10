@@ -167,10 +167,11 @@
       <div style="margin-top:12px;">
         <label>Danh sách sản phẩm cố định (fixedProducts)</label>
         <div style="display:flex;gap:8px;max-width:480px;">
-          <input type="text" id="newProductInput" placeholder="Nhập tên hoặc mã SKU sản phẩm..." />
+          <input type="text" id="newProductInput" placeholder="Nhập tên hoặc mã SKU sản phẩm..." onkeydown="if(event.key==='Enter'){event.preventDefault();addProduct();}" />
           <button type="button" class="outline" onclick="addProduct()">+ Thêm</button>
         </div>
         <div class="tag-list" id="productTags"></div>
+        <div id="fixedProductsStatus" style="font-size:12px;color:var(--success);font-weight:600;margin-top:6px;"></div>
       </div>
 
       <div class="row-actions">
@@ -192,6 +193,10 @@
           </label>
           <button type="button" class="outline" onclick="applyBulkCaption()">Áp dụng cho tất cả video PENDING</button>
         </div>
+      </div>
+
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
       </div>
 
       <table>
@@ -286,6 +291,10 @@
           <button type="button" class="outline" onclick="applyThreadsBulkCommunity()">Áp dụng cộng đồng cho tất cả PENDING</button>
         </div>
       </div>
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -376,6 +385,10 @@
           <button type="button" class="outline" onclick="applyFbBulkAffiliate()">Áp dụng link cho tất cả PENDING</button>
         </div>
       </div>
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -451,6 +464,10 @@
           <button type="button" class="outline" onclick="applyIgBulkCaption()">Áp dụng cho tất cả PENDING</button>
         </div>
       </div>
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -544,6 +561,10 @@
           <button type="button" class="outline" onclick="applyYtBulkUpdate()">Áp dụng cho tất cả PENDING</button>
         </div>
       </div>
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -636,6 +657,10 @@
         <button type="button" class="outline" style="color:var(--danger);border-color:var(--danger);" onclick="stopTcRun()">Dừng khẩn cấp</button>
         <button type="button" class="outline" onclick="loadTcState()">Làm mới</button>
       </div>
+      <div class="row-actions" style="margin-top:12px;">
+        <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -684,18 +709,70 @@
       });
     }
 
-    function addProduct() {
+    async function syncFixedProductsAndSave() {
+      const startVal = document.getElementById('startTime').value;
+      const campaignPayload = {
+        shopeeUploadUrl: document.getElementById('shopeeUploadUrl').value.trim(),
+        videoInputDir: document.getElementById('videoInputDir').value.trim(),
+        startTime: startVal ? `${startVal}:00+07:00` : state.campaign?.startTime,
+        intervalMinutesMin: Number(document.getElementById('intervalMinutesMin').value),
+        intervalMinutesMax: Number(document.getElementById('intervalMinutesMax').value),
+        jitterMinutesMax: Number(document.getElementById('jitterMinutesMax').value),
+        productMatchMode: document.getElementById('productMatchMode').value,
+        keepSourceFiles: document.getElementById('keepSourceFiles').checked,
+        fixedProducts
+      };
+      const cfgRes = await fetch('/api/campaign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(campaignPayload)
+      });
+      if (!cfgRes.ok) {
+        const errData = await cfgRes.json().catch(() => ({}));
+        return showToast(`Lỗi lưu cấu hình: ${errData.error || 'Không xác định'}`);
+      }
+
+      const pendingUpdates = [];
+      (state.queue || []).forEach((job) => {
+        if (job.status === 'PENDING') {
+          job.fixedProducts = [...fixedProducts];
+          pendingUpdates.push({ id: job.id, fixedProducts: [...fixedProducts] });
+        }
+      });
+
+      if (pendingUpdates.length > 0) {
+        const qRes = await fetch('/api/queue/bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ updates: pendingUpdates })
+        });
+        if (!qRes.ok) {
+          const errData = await qRes.json().catch(() => ({}));
+          return showToast(`Lỗi cập nhật giỏ hàng PENDING: ${errData.error || 'Không xác định'}`);
+        }
+      }
+
+      renderQueue();
+      const statusEl = document.getElementById('fixedProductsStatus');
+      if (statusEl) {
+        statusEl.textContent = `Đã tự động lưu & áp dụng giỏ hàng cho ${pendingUpdates.length} video PENDING`;
+      }
+    }
+
+    async function addProduct() {
       const input = document.getElementById('newProductInput');
       const val = input.value.trim();
       if (!val) return;
       if (!fixedProducts.includes(val)) fixedProducts.push(val);
       input.value = '';
       renderProducts();
+      await syncFixedProductsAndSave();
     }
 
-    function removeProduct(idx) {
+    async function removeProduct(idx) {
       fixedProducts.splice(idx, 1);
       renderProducts();
+      await syncFixedProductsAndSave();
     }
 
     function escapeHtml(str) {
@@ -781,30 +858,33 @@
       await loadState();
     }
 
-    async function loadState() {
+    async function loadState(options = {}) {
+      const preserveForm = Boolean(options && options.preserveForm);
       const res = await fetch('/api/state');
       state = await res.json();
       const c = state.campaign || {};
-      document.getElementById('shopeeUploadUrl').value = c.shopeeUploadUrl || '';
-      document.getElementById('videoInputDir').value = c.videoInputDir || './input_videos';
-      document.getElementById('videoInputDirHint').textContent = `Đang cấu hình: ${c.videoInputDir || './input_videos'}`;
+      if (!preserveForm) {
+        document.getElementById('shopeeUploadUrl').value = c.shopeeUploadUrl || '';
+        document.getElementById('videoInputDir').value = c.videoInputDir || './input_videos';
+        document.getElementById('videoInputDirHint').textContent = `Đang cấu hình: ${c.videoInputDir || './input_videos'}`;
 
-      const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
-      const minThresholdMs = Date.now() + 30 * 60 * 1000;
-      if (Number.isNaN(startMs) || startMs < minThresholdMs) {
-        document.getElementById('startTime').value = getMinValidStartDatetimeLocal();
-        document.getElementById('startTimeAutoHint').textContent = 'Đã tự cập nhật theo giờ hiện tại (+30 phút)';
-      } else {
-        document.getElementById('startTime').value = toDatetimeLocalValue(c.startTime);
-        document.getElementById('startTimeAutoHint').textContent = '';
+        const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
+        const minThresholdMs = Date.now() + 30 * 60 * 1000;
+        if (Number.isNaN(startMs) || startMs < minThresholdMs) {
+          document.getElementById('startTime').value = getMinValidStartDatetimeLocal();
+          document.getElementById('startTimeAutoHint').textContent = 'Đã tự cập nhật theo giờ hiện tại (+30 phút)';
+        } else {
+          document.getElementById('startTime').value = toDatetimeLocalValue(c.startTime);
+          document.getElementById('startTimeAutoHint').textContent = '';
+        }
+        document.getElementById('intervalMinutesMin').value = c.intervalMinutesMin ?? 60;
+        document.getElementById('intervalMinutesMax').value = c.intervalMinutesMax ?? 120;
+        document.getElementById('jitterMinutesMax').value = c.jitterMinutesMax ?? 8;
+        document.getElementById('productMatchMode').value = c.productMatchMode || 'first';
+        document.getElementById('keepSourceFiles').checked = c.keepSourceFiles !== false;
+        fixedProducts = Array.isArray(c.fixedProducts) ? [...c.fixedProducts] : [];
+        renderProducts();
       }
-      document.getElementById('intervalMinutesMin').value = c.intervalMinutesMin ?? 60;
-      document.getElementById('intervalMinutesMax').value = c.intervalMinutesMax ?? 120;
-      document.getElementById('jitterMinutesMax').value = c.jitterMinutesMax ?? 8;
-      document.getElementById('productMatchMode').value = c.productMatchMode || 'first';
-      document.getElementById('keepSourceFiles').checked = c.keepSourceFiles !== false;
-      fixedProducts = Array.isArray(c.fixedProducts) ? [...c.fixedProducts] : [];
-      renderProducts();
       renderQueue();
       renderScreenshots();
       renderWorkerState();
@@ -937,7 +1017,7 @@
     }
 
     function renderThreadsWorkerState() {
-      const running = Boolean(tState.threadsRunning || (tState.workerState && tState.workerState.running));
+      const running = Boolean(tState.threadsBusy || tState.threadsRunning);
       const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('t_btnDryRun');
       const btnReal = document.getElementById('t_btnRealRun');
@@ -947,7 +1027,7 @@
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
         if (!threadsPollTimer) {
-          threadsPollTimer = setInterval(loadThreadsState, 3000);
+          threadsPollTimer = setInterval(() => loadThreadsState({ preserveForm: true }), 3000);
         }
       } else {
         badge.textContent = 'Trạng thái: Rảnh';
@@ -1132,7 +1212,7 @@
     }
 
     function renderFbWorkerState() {
-      const running = Boolean(fbState.fbRunning || (fbState.workerState && fbState.workerState.running));
+      const running = Boolean(fbState.fbRunning);
       const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('fb_btnDryRun');
       const btnReal = document.getElementById('fb_btnRealRun');
@@ -1141,7 +1221,7 @@
         badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
-        if (!fbPollTimer) fbPollTimer = setInterval(loadFbState, 3000);
+        if (!fbPollTimer) fbPollTimer = setInterval(() => loadFbState({ preserveForm: true }), 3000);
       } else {
         badge.textContent = 'Trạng thái: Rảnh';
         badge.style.color = 'var(--success)';
@@ -1307,7 +1387,7 @@
     }
 
     function renderIgWorkerState() {
-      const running = Boolean(igState.igRunning || (igState.workerState && igState.workerState.running));
+      const running = Boolean(igState.igRunning);
       const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('ig_btnDryRun');
       const btnReal = document.getElementById('ig_btnRealRun');
@@ -1316,7 +1396,7 @@
         badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
-        if (!igPollTimer) igPollTimer = setInterval(loadIgState, 3000);
+        if (!igPollTimer) igPollTimer = setInterval(() => loadIgState({ preserveForm: true }), 3000);
       } else {
         badge.textContent = 'Trạng thái: Rảnh';
         badge.style.color = 'var(--success)';
@@ -1460,7 +1540,7 @@
     }
 
     function renderYtWorkerState() {
-      const running = Boolean(ytState.youtubeRunning || (ytState.workerState && ytState.workerState.running));
+      const running = Boolean(ytState.youtubeRunning);
       const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('yt_btnDryRun');
       const btnReal = document.getElementById('yt_btnRealRun');
@@ -1469,7 +1549,7 @@
         badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
-        if (!ytPollTimer) ytPollTimer = setInterval(loadYtState, 3000);
+        if (!ytPollTimer) ytPollTimer = setInterval(() => loadYtState({ preserveForm: true }), 3000);
       } else {
         badge.textContent = 'Trạng thái: Rảnh';
         badge.style.color = 'var(--success)';
@@ -1776,18 +1856,21 @@
       if (el) el.textContent = `=> "${tpl.replace(/https?:\/\/\S+/gi, '').trim()}"`;
     }
 
-    async function loadTcState() {
+    async function loadTcState(options = {}) {
+      const preserveForm = Boolean(options && options.preserveForm);
       const res = await fetch('/api/threads-comment/status');
       tcState = await res.json();
       const c = tcState.config || {};
-      document.getElementById('tc_keywords').value = (c.keywords || []).join('\n');
-      document.getElementById('tc_minDelay').value = c.minDelayMinutes ?? 3;
-      document.getElementById('tc_maxDelay').value = c.maxDelayMinutes ?? 7;
-      document.getElementById('tc_maxSession').value = c.maxCommentsPerSession ?? 30;
-      document.getElementById('tc_maxDay').value = c.maxCommentsPerDay ?? 30;
-      document.getElementById('tc_maxPostAgeDays').value = c.maxPostAgeDays ?? 7;
-      tcCards = normalizeTcCards(c.commentTemplates);
-      renderTcCards();
+      if (!preserveForm) {
+        document.getElementById('tc_keywords').value = (c.keywords || []).join('\n');
+        document.getElementById('tc_minDelay').value = c.minDelayMinutes ?? 3;
+        document.getElementById('tc_maxDelay').value = c.maxDelayMinutes ?? 7;
+        document.getElementById('tc_maxSession').value = c.maxCommentsPerSession ?? 30;
+        document.getElementById('tc_maxDay').value = c.maxCommentsPerDay ?? 30;
+        document.getElementById('tc_maxPostAgeDays').value = c.maxPostAgeDays ?? 7;
+        tcCards = normalizeTcCards(c.commentTemplates);
+        renderTcCards();
+      }
 
       const p = tcState.progress || {};
       const statusText = tcState.threadsCommentRunning
@@ -1800,10 +1883,10 @@
 
       const btnDry = document.getElementById('tc_btnDryRun');
       const btnReal = document.getElementById('tc_btnRealRun');
-      if (tcState.threadsCommentRunning) {
+      if (tcState.threadsBusy || tcState.threadsCommentRunning) {
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
-        if (!tcPollTimer) tcPollTimer = setInterval(loadTcState, 3000);
+        if (!tcPollTimer) tcPollTimer = setInterval(() => loadTcState({ preserveForm: true }), 3000);
       } else {
         if (btnDry) btnDry.disabled = false;
         if (btnReal) btnReal.disabled = false;
@@ -1871,7 +1954,7 @@
 
     loadState();
     setInterval(() => {
-      if (state.workerState && state.workerState.running) loadState();
+      if (state.workerState && state.workerState.running) loadState({ preserveForm: true });
     }, 3000);
   </script>
 </body>

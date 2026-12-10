@@ -77,12 +77,13 @@ const {
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
 
-const workerState = {
-  running: false,
-  mode: null,
-  startedAt: null,
-  lastResult: null,
-  lastError: null
+const channelStates = {
+  shopee: { running: false, mode: null, startedAt: null, lastResult: null, lastError: null },
+  threads: { running: false, mode: null, startedAt: null, lastResult: null, lastError: null },
+  facebook: { running: false, mode: null, startedAt: null, lastResult: null, lastError: null },
+  instagram: { running: false, mode: null, startedAt: null, lastResult: null, lastError: null },
+  youtube: { running: false, mode: null, startedAt: null, lastResult: null, lastError: null },
+  threadsComment: { running: false, mode: null, startedAt: null, lastResult: null, lastError: null }
 };
 
 function sendJson(res, statusCode, payload) {
@@ -134,7 +135,7 @@ async function handleRequest(req, res) {
         readQueue(),
         listRecentScreenshots()
       ]);
-      sendJson(res, 200, { campaign, queue, workerState, screenshots });
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.shopee, shopeeRunning: channelStates.shopee.running, channelStates, screenshots });
       return;
     }
 
@@ -194,32 +195,23 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/run') {
-      if (workerState.running) {
-        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+      if (channelStates.shopee.running) {
+        sendJson(res, 409, { error: 'Shopee Video dang chay mot phien. Vui long cho hoan tat.' });
         return;
       }
-
       const body = await readJsonBody(req);
       const dryRun = Boolean(body.dryRun);
       const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
-
-      workerState.running = true;
-      workerState.mode = dryRun ? 'DRY-RUN' : 'REAL';
-      workerState.startedAt = new Date().toISOString();
-      workerState.lastError = null;
-
+      const st = channelStates.shopee;
+      st.running = true;
+      st.mode = dryRun ? 'DRY-RUN' : 'REAL';
+      st.startedAt = new Date().toISOString();
+      st.lastError = null;
       runShopeeQueue({ dryRun, limit })
-        .then((result) => {
-          workerState.lastResult = result;
-        })
-        .catch((err) => {
-          workerState.lastError = err.message;
-        })
-        .finally(() => {
-          workerState.running = false;
-        });
-
-      sendJson(res, 202, { ok: true, workerState });
+        .then((result) => { st.lastResult = result; })
+        .catch((err) => { st.lastError = err.message; })
+        .finally(() => { st.running = false; });
+      sendJson(res, 202, { ok: true, workerState: st });
       return;
     }
 
@@ -229,10 +221,9 @@ async function handleRequest(req, res) {
         readThreadsQueue(),
         listRecentScreenshots()
       ]);
-      const threadsRunning = Boolean(
-        workerState.running && String(workerState.mode || '').includes('THREADS')
-      );
-      sendJson(res, 200, { campaign, queue, workerState, threadsRunning, screenshots });
+      const threadsRunning = channelStates.threads.running;
+      const threadsBusy = channelStates.threads.running || channelStates.threadsComment.running;
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.threads, threadsRunning, threadsBusy, screenshots });
       return;
     }
 
@@ -295,25 +286,23 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/threads/run') {
-      if (workerState.running) {
-        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+      if (channelStates.threads.running || channelStates.threadsComment.running) {
+        sendJson(res, 409, { error: 'Đang có tiến trình Threads khác sử dụng chung Chrome Profile, vui lòng đợi chạy xong hoặc bấm Dừng.' });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req).catch(() => ({}));
       const dryRun = Boolean(body.dryRun);
-      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
-
-      workerState.running = true;
-      workerState.mode = dryRun ? 'THREADS DRY-RUN' : 'THREADS REAL';
-      workerState.startedAt = new Date().toISOString();
-      workerState.lastError = null;
-
+      const limit = body.limit ? Number(body.limit) : undefined;
+      const st = channelStates.threads;
+      st.running = true;
+      st.mode = dryRun ? 'THREADS DRY-RUN' : 'THREADS REAL';
+      st.startedAt = new Date().toISOString();
+      st.lastError = null;
       runThreadsQueue({ dryRun, limit })
-        .then((result) => { workerState.lastResult = result; })
-        .catch((err) => { workerState.lastError = err.message; })
-        .finally(() => { workerState.running = false; });
-
-      sendJson(res, 202, { ok: true, workerState });
+        .then((result) => { st.lastResult = result; })
+        .catch((err) => { st.lastError = err.message; })
+        .finally(() => { st.running = false; });
+      sendJson(res, 202, { ok: true, workerState: st });
       return;
     }
 
@@ -323,10 +312,8 @@ async function handleRequest(req, res) {
         readFacebookQueue(),
         listRecentScreenshots()
       ]);
-      const fbRunning = Boolean(
-        workerState.running && String(workerState.mode || '').includes('FACEBOOK')
-      );
-      sendJson(res, 200, { campaign, queue, workerState, fbRunning, screenshots });
+      const fbRunning = channelStates.facebook.running;
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.facebook, fbRunning, screenshots });
       return;
     }
 
@@ -389,25 +376,23 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/facebook/run') {
-      if (workerState.running) {
-        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+      if (channelStates.facebook.running) {
+        sendJson(res, 409, { error: 'Kenh FACEBOOK dang chay mot phien. Vui long cho hoan tat.' });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req).catch(() => ({}));
       const dryRun = Boolean(body.dryRun);
-      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
-
-      workerState.running = true;
-      workerState.mode = dryRun ? 'FACEBOOK DRY-RUN' : 'FACEBOOK REAL';
-      workerState.startedAt = new Date().toISOString();
-      workerState.lastError = null;
-
+      const limit = body.limit ? Number(body.limit) : undefined;
+      const st = channelStates.facebook;
+      st.running = true;
+      st.mode = dryRun ? 'FACEBOOK DRY-RUN' : 'FACEBOOK REAL';
+      st.startedAt = new Date().toISOString();
+      st.lastError = null;
       runFacebookQueue({ dryRun, limit })
-        .then((result) => { workerState.lastResult = result; })
-        .catch((err) => { workerState.lastError = err.message; })
-        .finally(() => { workerState.running = false; });
-
-      sendJson(res, 202, { ok: true, workerState });
+        .then((result) => { st.lastResult = result; })
+        .catch((err) => { st.lastError = err.message; })
+        .finally(() => { st.running = false; });
+      sendJson(res, 202, { ok: true, workerState: st });
       return;
     }
 
@@ -417,10 +402,8 @@ async function handleRequest(req, res) {
         readInstagramQueue(),
         listRecentScreenshots()
       ]);
-      const igRunning = Boolean(
-        workerState.running && String(workerState.mode || '').includes('INSTAGRAM')
-      );
-      sendJson(res, 200, { campaign, queue, workerState, igRunning, screenshots });
+      const igRunning = channelStates.instagram.running;
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.instagram, igRunning, screenshots });
       return;
     }
 
@@ -476,25 +459,23 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/instagram/run') {
-      if (workerState.running) {
-        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+      if (channelStates.instagram.running) {
+        sendJson(res, 409, { error: 'Kenh INSTAGRAM dang chay mot phien. Vui long cho hoan tat.' });
         return;
       }
-      const body = await readJsonBody(req);
+      const body = await readJsonBody(req).catch(() => ({}));
       const dryRun = Boolean(body.dryRun);
-      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
-
-      workerState.running = true;
-      workerState.mode = dryRun ? 'INSTAGRAM DRY-RUN' : 'INSTAGRAM REAL';
-      workerState.startedAt = new Date().toISOString();
-      workerState.lastError = null;
-
+      const limit = body.limit ? Number(body.limit) : undefined;
+      const st = channelStates.instagram;
+      st.running = true;
+      st.mode = dryRun ? 'INSTAGRAM DRY-RUN' : 'INSTAGRAM REAL';
+      st.startedAt = new Date().toISOString();
+      st.lastError = null;
       runInstagramQueue({ dryRun, limit })
-        .then((result) => { workerState.lastResult = result; })
-        .catch((err) => { workerState.lastError = err.message; })
-        .finally(() => { workerState.running = false; });
-
-      sendJson(res, 202, { ok: true, workerState });
+        .then((result) => { st.lastResult = result; })
+        .catch((err) => { st.lastError = err.message; })
+        .finally(() => { st.running = false; });
+      sendJson(res, 202, { ok: true, workerState: st });
       return;
     }
 
@@ -504,10 +485,8 @@ async function handleRequest(req, res) {
         readYoutubeQueue(),
         listRecentScreenshots()
       ]);
-      const youtubeRunning = Boolean(
-        workerState.running && String(workerState.mode || '').includes('YOUTUBE')
-      );
-      sendJson(res, 200, { campaign, queue, workerState, youtubeRunning, screenshots });
+      const youtubeRunning = channelStates.youtube.running;
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.youtube, youtubeRunning, screenshots });
       return;
     }
 
@@ -574,25 +553,23 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/youtube/run') {
-      if (workerState.running) {
-        sendJson(res, 409, { error: 'Worker dang chay mot phien khac. Vui long cho hoan tat.' });
+      if (channelStates.youtube.running) {
+        sendJson(res, 409, { error: 'Kenh YOUTUBE dang chay mot phien. Vui long cho hoan tat.' });
         return;
       }
       const body = await readJsonBody(req).catch(() => ({}));
       const dryRun = Boolean(body.dryRun);
-      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
-
-      workerState.running = true;
-      workerState.mode = dryRun ? 'YOUTUBE DRY-RUN' : 'YOUTUBE REAL';
-      workerState.startedAt = new Date().toISOString();
-      workerState.lastError = null;
-
+      const limit = body.limit ? Number(body.limit) : undefined;
+      const st = channelStates.youtube;
+      st.running = true;
+      st.mode = dryRun ? 'YOUTUBE DRY-RUN' : 'YOUTUBE REAL';
+      st.startedAt = new Date().toISOString();
+      st.lastError = null;
       runYoutubeQueue({ dryRun, limit })
-        .then((result) => { workerState.lastResult = result; })
-        .catch((err) => { workerState.lastError = err.message; })
-        .finally(() => { workerState.running = false; });
-
-      sendJson(res, 202, { ok: true, workerState });
+        .then((result) => { st.lastResult = result; })
+        .catch((err) => { st.lastError = err.message; })
+        .finally(() => { st.running = false; });
+      sendJson(res, 202, { ok: true, workerState: st });
       return;
     }
 
@@ -602,16 +579,16 @@ async function handleRequest(req, res) {
         readCommentHistory(),
         countTodayComments()
       ]);
-      const threadsCommentRunning = Boolean(
-        workerState.running && String(workerState.mode || '').includes('THREADS_COMMENT')
-      );
+      const threadsCommentRunning = channelStates.threadsComment.running;
+      const threadsBusy = channelStates.threads.running || channelStates.threadsComment.running;
       sendJson(res, 200, {
         config,
         history,
         todayCount,
         threadsCommentRunning,
+        threadsBusy,
         progress: getCommentWorkerProgress(),
-        workerState
+        workerState: channelStates.threadsComment
       });
       return;
     }
@@ -676,28 +653,23 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/threads-comment/run') {
-      if (workerState.running) {
-        const msg = String(workerState.mode || '').includes('THREADS')
-          ? 'Profile Threads dang ban dang bai, vui long cho hoan tat roi chay Auto-Comment.'
-          : 'Worker dang chay mot phien khac. Vui long cho hoan tat.';
-        sendJson(res, 409, { error: msg });
+      if (channelStates.threadsComment.running || channelStates.threads.running) {
+        sendJson(res, 409, { error: 'Đang có tiến trình Threads khác sử dụng chung Chrome Profile, vui lòng đợi chạy xong hoặc bấm Dừng.' });
         return;
       }
       const body = await readJsonBody(req).catch(() => ({}));
       const dryRun = Boolean(body.dryRun);
-      const limit = Number(body.limit) > 0 ? Number(body.limit) : undefined;
-
-      workerState.running = true;
-      workerState.mode = dryRun ? 'THREADS_COMMENT DRY-RUN' : 'THREADS_COMMENT REAL';
-      workerState.startedAt = new Date().toISOString();
-      workerState.lastError = null;
-
+      const limit = body.limit ? Number(body.limit) : undefined;
+      const st = channelStates.threadsComment;
+      st.running = true;
+      st.mode = dryRun ? 'THREADS_COMMENT DRY-RUN' : 'THREADS_COMMENT REAL';
+      st.startedAt = new Date().toISOString();
+      st.lastError = null;
       runThreadsAutoComment({ dryRun, limit })
-        .then((result) => { workerState.lastResult = result; })
-        .catch((err) => { workerState.lastError = err.message; })
-        .finally(() => { workerState.running = false; });
-
-      sendJson(res, 202, { ok: true, workerState });
+        .then((result) => { st.lastResult = result; })
+        .catch((err) => { st.lastError = err.message; })
+        .finally(() => { st.running = false; });
+      sendJson(res, 202, { ok: true, workerState: st });
       return;
     }
 

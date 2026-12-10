@@ -3,6 +3,7 @@ const fs = require('fs/promises');
 const path = require('path');
 const { chromium } = require('playwright');
 const { ROOT_DIR, toLocalISOString, getMinValidStartTimeMs } = require('./queueManager');
+const { getAutoMinimizeArgs, minimizeBrowserWindow } = require('./browserWindowHelper');
 const {
   loadThreadsConfig,
   getPendingThreadsJobs,
@@ -13,7 +14,7 @@ const THREADS_PROFILE_DIR = path.join(ROOT_DIR, 'chrome_profile_threads');
 
 async function launchThreadsPersistentContext() {
   fsSync.mkdirSync(THREADS_PROFILE_DIR, { recursive: true });
-  const options = { headless: false, viewport: null };
+  const options = { headless: false, viewport: null, args: getAutoMinimizeArgs({ loginOnly: false }) };
   try {
     return await chromium.launchPersistentContext(THREADS_PROFILE_DIR, {
       ...options,
@@ -238,6 +239,7 @@ async function runThreadsQueue(options = {}) {
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
+  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
 
   let consecutiveErrors = 0;
   let processed = 0;

@@ -7,6 +7,7 @@ const {
   updateInstagramJobStatus
 } = require('./instagramQueueManager');
 const { launchInstagramPersistentContext } = require('./inspectInstagramDom');
+const { minimizeBrowserWindow } = require('./browserWindowHelper');
 
 const LOGS_DIR = path.join(ROOT_DIR, 'logs');
 const IG_LOG_FILE = path.join(LOGS_DIR, 'instagram-worker.log');
@@ -273,6 +274,7 @@ async function runInstagramQueue(options = {}) {
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
+  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
 
   let consecutiveErrors = 0;
   let processed = 0;

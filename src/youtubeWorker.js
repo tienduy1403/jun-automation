@@ -5,6 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
 const { ROOT_DIR, toLocalISOString, getMinValidStartTimeMs } = require('./queueManager');
+const { getAutoMinimizeArgs, minimizeBrowserWindow } = require('./browserWindowHelper');
 const {
   loadYoutubeConfig,
   getPendingYoutubeJobs,
@@ -34,7 +35,7 @@ function isCdpReady() {
   });
 }
 
-async function ensureYoutubeChromeCdp() {
+async function ensureYoutubeChromeCdp(options = {}) {
   fsSync.mkdirSync(YT_PROFILE_DIR, { recursive: true });
   if (await isCdpReady()) {
     return { spawnedByUs: false, child: null };
@@ -47,6 +48,10 @@ async function ensureYoutubeChromeCdp() {
       `--remote-debugging-port=${YT_CDP_PORT}`,
       '--no-first-run',
       '--no-default-browser-check',
+      ...getAutoMinimizeArgs({
+        loginOnly: options.loginOnly !== false,
+        existingArgs: ['--no-first-run', '--no-default-browser-check']
+      }),
       'https://studio.youtube.com/'
     ],
     { detached: true, stdio: 'ignore' }
@@ -296,9 +301,12 @@ async function runYoutubeQueue(options = {}) {
   if (limit < pending.length) pending = pending.slice(0, limit);
 
   await writeLog('INFO', `[YouTube] Bat dau phien (${dryRun ? 'DRY-RUN' : 'REAL'}) voi ${pending.length} job.`);
-  const { spawnedByUs, child } = await ensureYoutubeChromeCdp();
+  const { spawnedByUs, child } = await ensureYoutubeChromeCdp({ loginOnly: false });
   const browser = await chromium.connectOverCDP(YT_CDP_URL);
   const context = browser.contexts()[0];
+  if (context && context.pages().length > 0) {
+    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  }
 
   let consecutiveErrors = 0;
   let processed = 0;
