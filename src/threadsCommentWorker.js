@@ -680,7 +680,11 @@ async function runThreadsAutoComment(options = {}) {
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
-  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  if (cfg.autoMinimizeWindow !== false) {
+    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  } else {
+    await writeLog('INFO', '[ThreadsComment] Giu cua so trinh duyet hien thi (autoMinimizeWindow = false).');
+  }
 
   let consecutiveErrors = 0;
   let processed = 0;
@@ -717,17 +721,22 @@ async function runThreadsAutoComment(options = {}) {
       targetKeywords: useAi ? [] : keywords
     };
 
-    const tier1Pool = [];
-    const addUniqueTier1 = (list) => {
-      for (const p of list) {
-        if (!tier1Pool.some((c) => c.postUrl === p.postUrl) && !candidates.some((c) => c.postUrl === p.postUrl)) {
-          tier1Pool.push(p);
-        }
-      }
-    };
+    const seenInSession = new Set();
+    let emptyRounds = 0;
 
-    const runFeedPass = async (passFilter, maxScrolls, shouldReload) => {
-      const passCfg = { ...passFilter, maxScrolls };
+    while (!stopRequested && candidates.length < targetCount) {
+      const batchLimit = useAi ? 8 : targetCount - candidates.length;
+      const roundPool = [];
+      const addUniqueRound = (list) => {
+        for (const p of list) {
+          if (!seenInSession.has(p.postUrl)) {
+            seenInSession.add(p.postUrl);
+            roundPool.push(p);
+          }
+        }
+      };
+
+      const shouldReload = seenInSession.size > 0;
       if (shouldReload) {
         await navPage.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
         await new Promise((r) => setTimeout(r, 2000));
@@ -735,41 +744,25 @@ async function runThreadsAutoComment(options = {}) {
         await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
         await new Promise((r) => setTimeout(r, 2000));
       }
+
       await writeLog(
         'INFO',
-        `[Auto-Comment] Dang luot Newfeed trang chu (${useAi ? 'che do AI Gemini' : `tu khoa: ${keywords.length || 'tat ca'}`}, minLikes=${passCfg.minLikes}, minReplies=${passCfg.minReplies}, toi da ${passCfg.maxPostAgeDays} ngay)...`
+        `[Auto-Comment] Dang luot Newfeed trang chu (${useAi ? 'che do AI Gemini' : `tu khoa: ${keywords.length || 'tat ca'}`}, da chot ${candidates.length}/${targetCount} bai)...`
       );
-      addUniqueTier1(await collectPostsFromPage(navPage, 'FEED', selfUsername, tier1Target - tier1Pool.length, passCfg));
-    };
+      addUniqueRound(await collectPostsFromPage(navPage, 'FEED', selfUsername, batchLimit, { ...baseFilterCfg, maxScrolls: 15 }));
 
-    for (let cycle = 0; cycle < 2 && !stopRequested && tier1Pool.length < tier1Target; cycle += 1) {
-      // Vong 1: Nguong chuan tren Newfeed
-      await runFeedPass(baseFilterCfg, 15, cycle > 0);
-
-      // Vong 2: Noi long nhe tren Newfeed
-      if (!stopRequested && tier1Pool.length < tier1Target && (baseFilterCfg.minLikes > 1 || baseFilterCfg.minReplies > 0)) {
-        await writeLog('INFO', '[FALLBACK] Chưa đủ bài ở ngưỡng chuẩn trên Newfeed, nới lỏng ngưỡng tương tác xuống minLikes=1, minReplies=0...');
-        await runFeedPass({ ...baseFilterCfg, minLikes: 1, minReplies: 0 }, 15, true);
-      }
-
-      // Vong 3: Vet bai moi hop le cuoi cung tren Newfeed
-      if (!stopRequested && tier1Pool.length < tier1Target && (baseFilterCfg.minLikes > 0 || baseFilterCfg.minReplies > 0)) {
-        await writeLog('INFO', '[FALLBACK] Tiếp tục nới lỏng ngưỡng tương tác xuống minLikes=0, minReplies=0 trên Newfeed...');
-        await runFeedPass({ ...baseFilterCfg, minLikes: 0, minReplies: 0 }, 20, true);
-      }
-
-      if (!stopRequested && tier1Pool.length === 0 && cycle === 0) {
-        await writeLog('WARN', '[Auto-Comment] Chua tim thay bai hop le tren Newfeed trong chu ky 1, tam nghi 15s roi lam moi Feed thu lai...');
+      if (roundPool.length === 0) {
+        emptyRounds += 1;
+        await writeLog('WARN', `[Auto-Comment] Chua thay bai moi tren Newfeed (lan ${emptyRounds}), tam nghi 15s roi lam moi Feed...`);
         await waitWithStop(15);
+        continue;
       }
-    }
+      emptyRounds = 0;
 
-    if (useAi && tier1Pool.length > 0) {
-      for (let i = 0; i < tier1Pool.length && candidates.length < targetCount && !stopRequested; i += 8) {
-        const batch = tier1Pool.slice(i, i + 8);
+      if (useAi) {
         try {
           const aiPassed = await filterCandidatesWithGeminiBatch(
-            batch,
+            roundPool,
             String(cfg.geminiApiKey).trim(),
             cfg.aiTargetPrompt,
             cfg.aiMinScore
@@ -779,21 +772,20 @@ async function runThreadsAutoComment(options = {}) {
           }
         } catch (aiErr) {
           await writeLog('WARN', `[AI] Chuyen sang loc tu khoa thuong (ly do: ${aiErr.message || 'API loi'})`);
-          const fb = filterByKeywordsFallback(tier1Pool.slice(i), keywords);
+          const fb = filterByKeywordsFallback(roundPool, keywords);
           for (const p of fb) {
             if (candidates.length < targetCount) candidates.push(p);
           }
-          break;
+        }
+      } else {
+        for (const p of roundPool) {
+          if (candidates.length < targetCount) candidates.push(p);
         }
       }
-    } else {
-      for (const p of tier1Pool) {
-        if (candidates.length < targetCount) candidates.push(p);
-      }
-    }
 
-    if (candidates.length === 0) {
-      await writeLog('WARN', '[Auto-Comment] Da luot va lam moi Newfeed nhung khong co bai moi hop le khop tieu chi.');
+      if (!stopRequested && candidates.length < targetCount) {
+        await new Promise((r) => setTimeout(r, 2000));
+      }
     }
 
     await navPage.close().catch(() => {});

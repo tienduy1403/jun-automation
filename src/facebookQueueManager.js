@@ -51,7 +51,8 @@ function resolveFbMediaDir(rawDir) {
 
 async function loadFacebookConfig() {
   const raw = await fs.readFile(FB_CONFIG_FILE, 'utf8');
-  return JSON.parse(raw);
+  const parsed = JSON.parse(raw);
+  return { shareToStory: true, ...parsed };
 }
 
 async function saveFacebookConfig(partial) {

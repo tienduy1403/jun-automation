@@ -239,7 +239,11 @@ async function runThreadsQueue(options = {}) {
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
-  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  if (cfg.autoMinimizeWindow !== false) {
+    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  } else {
+    await writeLog('INFO', '[Threads] Giu cua so trinh duyet hien thi (autoMinimizeWindow = false).');
+  }
 
   let consecutiveErrors = 0;
   let processed = 0;

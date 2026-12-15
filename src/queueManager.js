@@ -416,7 +416,7 @@ async function resetFailedToPending() {
   const nowIso = toLocalISOString(new Date());
 
   const nextQueue = queue.map((job) => {
-    if (job.status !== 'FAILED') {
+    if (job.status !== 'FAILED' && job.status !== 'RUNNING') {
       return job;
     }
 
@@ -438,6 +438,8 @@ async function resetFailedToPending() {
       ...job,
       status: 'PENDING',
       error: null,
+      errorMessage: null,
+      failedAt: null,
       screenshotPath: null,
       scheduledAt: nextScheduledAt,
       updatedAt: nowIso

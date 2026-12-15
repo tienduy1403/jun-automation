@@ -125,7 +125,10 @@
         </div>
         <div>
           <label>Thư mục chứa video nguồn trên macOS (videoInputDir)</label>
-          <input type="text" id="videoInputDir" placeholder="/Users/phantienduy/Desktop/ten-thu-muc-video" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="videoInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/ten-thu-muc-video" onclick="pickFolderForInput('videoInputDir', 'Chọn thư mục chứa video Shopee')" />
+            <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('videoInputDir', 'Chọn thư mục chứa video Shopee')">Chọn thư mục...</button>
+          </div>
           <div id="videoInputDirHint" style="font-size:11px;color:var(--muted);margin-top:3px;"></div>
         </div>
         <div>
@@ -162,6 +165,10 @@
           <input type="checkbox" id="keepSourceFiles" checked />
           Giữ nguyên video gốc trong thư mục nguồn sau khi đăng xong (khuyên dùng cho Google Drive)
         </label>
+        <label style="display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer;margin-top:6px;">
+          <input type="checkbox" id="autoMinimizeWindow" checked />
+          Tự động ẩn (thu nhỏ) cửa sổ Chrome xuống Dock khi chạy
+        </label>
       </div>
 
       <div style="margin-top:12px;">
@@ -192,6 +199,12 @@
             <input type="checkbox" id="bulkAutoNumber" /> Tự đánh số (#1, #2...)
           </label>
           <button type="button" class="outline" onclick="applyBulkCaption()">Áp dụng cho tất cả video PENDING</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+          <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;">
+            <input type="checkbox" id="bulkAutoVariation" checked /> Tự động biến tấu nhẹ từng dòng tránh trùng lặp
+          </label>
+          <span style="font-size:11px;color:var(--muted);">Hỗ trợ {từ 1|từ 2}, {stt}, {name} và tự đảo thứ tự #hashtag cho từng video PENDING</span>
         </div>
       </div>
 
@@ -225,7 +238,8 @@
       <div class="row-actions">
         <button type="button" class="warn" id="btnDryRun" onclick="triggerRun(true)">Chạy thử 1 video (Dry Run)</button>
         <button type="button" class="success" id="btnRealRun" onclick="triggerRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
-        <button type="button" class="outline" onclick="loadState()">Làm mới trạng thái</button>
+        <button type="button" class="outline" onclick="resetShopeeStatus()">Làm mới trạng thái</button>
+        <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openShopeeLogin()">Đăng nhập lại</button>
       </div>
       <div style="margin-top:12px;">
         <label>Ảnh chụp kiểm tra / lỗi mới nhất trong logs/</label>
@@ -241,7 +255,10 @@
       <div class="grid-2">
         <div>
           <label>Thư mục chứa ảnh/video Threads (mediaInputDir)</label>
-          <input type="text" id="t_mediaInputDir" placeholder="/Users/phantienduy/Desktop/threads-media" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="t_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/threads-media" onclick="pickFolderForInput('t_mediaInputDir', 'Chọn thư mục chứa ảnh/video Threads')" />
+            <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('t_mediaInputDir', 'Chọn thư mục chứa ảnh/video Threads')">Chọn thư mục...</button>
+          </div>
         </div>
         <div>
           <label>Chế độ đăng (publishMode)</label>
@@ -270,6 +287,9 @@
         </div>
       </div>
       <div class="row-actions">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" id="t_autoMinimizeWindow" checked /> Tự động ẩn (thu nhỏ) cửa sổ Chrome xuống Dock khi chạy
+        </label>
         <button type="button" class="primary" onclick="saveThreadsConfig()">Lưu cấu hình Threads</button>
         <button type="button" class="outline" onclick="scanThreadsMedia()">Quét thư mục & Chia lịch (Scan)</button>
         <button type="button" class="outline" onclick="rescheduleThreads()">Chia lại lịch PENDING</button>
@@ -281,10 +301,14 @@
       <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);display:grid;gap:8px;">
         <div style="display:grid;gap:6px;">
           <textarea id="t_bulkCaption" rows="4" maxlength="500" style="width:100%;resize:vertical;" placeholder="Nhập nội dung chung cho các bài PENDING (hỗ trợ nhấn Enter xuống dòng, tối đa 500 ký tự)..." oninput="const c=this.value.length;const el=document.getElementById('t_bulkCaptionCount');el.textContent=c+'/500';el.style.color=c>500?'var(--danger)':'var(--muted)';"></textarea>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <span id="t_bulkCaptionCount" style="font-size:12px;color:var(--muted);">0/500</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;">
+              <input type="checkbox" id="t_bulkAutoVariation" checked /> Tự động biến tấu nhẹ từng bài tránh trùng lặp
+            </label>
             <button type="button" class="outline" onclick="applyThreadsBulkCaption()">Áp dụng cho tất cả PENDING</button>
           </div>
+          <div style="font-size:11px;color:var(--muted);">Hỗ trợ {từ 1|từ 2}, {stt}, {name} và tự đảo #hashtag (giữ nguyên xuống dòng, tối đa 500 ký tự)</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <input type="text" id="t_bulkCommunity" style="flex:1;min-width:240px;" placeholder="Nhập tên Cộng đồng áp dụng hàng loạt..." />
@@ -331,7 +355,10 @@
       <div class="grid-2">
         <div>
           <label>Thư mục chứa video Facebook (mediaInputDir)</label>
-          <input type="text" id="fb_mediaInputDir" placeholder="/Users/phantienduy/Desktop/facebook-videos" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="fb_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/facebook-videos" onclick="pickFolderForInput('fb_mediaInputDir', 'Chọn thư mục chứa video Facebook')" />
+            <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('fb_mediaInputDir', 'Chọn thư mục chứa video Facebook')">Chọn thư mục...</button>
+          </div>
         </div>
         <div>
           <label>Chế độ đăng (publishMode)</label>
@@ -363,6 +390,12 @@
           <input type="text" id="fb_defaultAffiliateTitle" placeholder="VD: Túi tote chần bông..." />
         </div>
       </div>
+      <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;font-size:13px;">
+        <input type="checkbox" id="fb_shareToStory" checked /> Tự động chia sẻ thước phim lên tin (Share to Story)
+      </label>
+      <label style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;margin-left:12px;cursor:pointer;font-size:13px;">
+        <input type="checkbox" id="fb_autoMinimizeWindow" checked /> Tự động ẩn (thu nhỏ) cửa sổ Chrome xuống Dock khi chạy
+      </label>
       <div class="row-actions">
         <button type="button" class="primary" onclick="saveFbConfig()">Lưu cấu hình Facebook</button>
         <button type="button" class="outline" onclick="scanFbMedia()">Quét thư mục & Chia lịch (Scan)</button>
@@ -375,9 +408,13 @@
       <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);display:grid;gap:8px;">
         <div style="display:grid;gap:6px;">
           <textarea id="fb_bulkCaption" rows="4" style="width:100%;resize:vertical;" placeholder="Nhập mô tả chung cho các video PENDING (hỗ trợ Enter xuống dòng)..."></textarea>
-          <div style="display:flex;justify-content:flex-end;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;">
+              <input type="checkbox" id="fb_bulkAutoVariation" checked /> Tự động biến tấu nhẹ từng dòng tránh trùng lặp
+            </label>
             <button type="button" class="outline" onclick="applyFbBulkCaption()">Áp dụng cho tất cả PENDING</button>
           </div>
+          <div style="font-size:11px;color:var(--muted);">Hỗ trợ {từ 1|từ 2}, {stt}, {name} và tự đảo thứ tự #hashtag cho từng video PENDING</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <input type="text" id="fb_bulkAffUrl" style="flex:2;min-width:220px;" placeholder="Link Affiliate URL áp dụng hàng loạt..." />
@@ -425,7 +462,10 @@
       <div class="grid-2">
         <div>
           <label>Thư mục chứa ảnh/video Instagram (mediaInputDir)</label>
-          <input type="text" id="ig_mediaInputDir" placeholder="/Users/phantienduy/Desktop/instagram-media" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="ig_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/instagram-media" onclick="pickFolderForInput('ig_mediaInputDir', 'Chọn thư mục chứa ảnh/video Instagram')" />
+            <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('ig_mediaInputDir', 'Chọn thư mục chứa ảnh/video Instagram')">Chọn thư mục...</button>
+          </div>
         </div>
         <div>
           <label>Chế độ đăng (publishMode)</label>
@@ -450,6 +490,9 @@
         </div>
       </div>
       <div class="row-actions">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" id="ig_autoMinimizeWindow" checked /> Tự động ẩn (thu nhỏ) cửa sổ Chrome xuống Dock khi chạy
+        </label>
         <button type="button" class="primary" onclick="saveIgConfig()">Lưu cấu hình Instagram</button>
         <button type="button" class="outline" onclick="scanIgMedia()">Quét thư mục & Chia lịch (Scan)</button>
         <button type="button" class="outline" onclick="rescheduleIg()">Chia lại lịch PENDING</button>
@@ -503,7 +546,10 @@
       <div class="grid-2">
         <div>
           <label>Thư mục chứa video YouTube Shorts (mediaInputDir)</label>
-          <input type="text" id="yt_mediaInputDir" placeholder="/Users/phantienduy/Desktop/youtube-shorts" />
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="yt_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/youtube-shorts" onclick="pickFolderForInput('yt_mediaInputDir', 'Chọn thư mục chứa video YouTube Shorts')" />
+            <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('yt_mediaInputDir', 'Chọn thư mục chứa video YouTube Shorts')">Chọn thư mục...</button>
+          </div>
         </div>
         <div>
           <label>Chế độ đăng (publishMode)</label>
@@ -538,6 +584,9 @@
         </div>
       </div>
       <div class="row-actions">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" id="yt_autoMinimizeWindow" checked /> Tự động ẩn (thu nhỏ) cửa sổ Chrome xuống Dock khi chạy
+        </label>
         <button type="button" class="primary" onclick="saveYtConfig()">Lưu cấu hình YouTube</button>
         <button type="button" class="outline" onclick="scanYtMedia()">Quét thư mục & Chia lịch (Scan)</button>
         <button type="button" class="outline" onclick="rescheduleYt()">Chia lại lịch PENDING</button>
@@ -674,6 +723,9 @@
         </div>
       </div>
       <div class="row-actions">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer;font-size:13px;">
+          <input type="checkbox" id="tc_autoMinimizeWindow" checked /> Tự động ẩn (thu nhỏ) cửa sổ Chrome xuống Dock khi chạy
+        </label>
         <button type="button" class="primary" onclick="saveTcConfig()">Lưu cấu hình</button>
       </div>
     </section>
@@ -761,6 +813,7 @@
         jitterMinutesMax: Number(document.getElementById('jitterMinutesMax').value),
         productMatchMode: document.getElementById('productMatchMode').value,
         keepSourceFiles: document.getElementById('keepSourceFiles').checked,
+        autoMinimizeWindow: document.getElementById('autoMinimizeWindow').checked,
         fixedProducts
       };
       const cfgRes = await fetch('/api/campaign', {
@@ -923,6 +976,7 @@
         document.getElementById('jitterMinutesMax').value = c.jitterMinutesMax ?? 8;
         document.getElementById('productMatchMode').value = c.productMatchMode || 'first';
         document.getElementById('keepSourceFiles').checked = c.keepSourceFiles !== false;
+        document.getElementById('autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
         fixedProducts = Array.isArray(c.fixedProducts) ? [...c.fixedProducts] : [];
         renderProducts();
       }
@@ -942,6 +996,7 @@
         jitterMinutesMax: Number(document.getElementById('jitterMinutesMax').value),
         productMatchMode: document.getElementById('productMatchMode').value,
         keepSourceFiles: document.getElementById('keepSourceFiles').checked,
+        autoMinimizeWindow: document.getElementById('autoMinimizeWindow').checked,
         fixedProducts
       };
       const res = await fetch('/api/campaign', {
@@ -973,16 +1028,75 @@
       await loadState();
     }
 
+    function generateShopeeVariedCaption(rawTemplate, index, filename, enableVariation, prevCaption = '') {
+      if (!enableVariation) return rawTemplate;
+      const baseName = String(filename || '').replace(/\.[^/.]+$/, '');
+      const hasSpintax = /\{[^{}]*\|[^{}]*\}/.test(rawTemplate);
+      let text = String(rawTemplate || '')
+        .replace(/\{stt\}/gi, String(index + 1))
+        .replace(/\{name\}/gi, baseName);
+
+      let spinGuard = 0;
+      while (/\{[^{}]*\|[^{}]*\}/.test(text) && spinGuard < 20) {
+        text = text.replace(/\{([^{}]*\|[^{}]*)\}/g, (_, inner) => {
+          const opts = inner.split('|');
+          return opts[Math.floor(Math.random() * opts.length)];
+        });
+        spinGuard += 1;
+      }
+
+      const hashtagMatches = text.match(/#[^\s#]+/g) || [];
+      let mainText = text
+        .replace(/#[^\s#]+/g, '')
+        .split('\n')
+        .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+        .join('\n')
+        .trim();
+
+      const emojis = ['✨', '👜', '💖', '🔥', '🌸', '⭐', '🎀', ''];
+      let result = '';
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        let variedMain = mainText;
+        if (!hasSpintax && variedMain) {
+          const emoji = emojis[Math.floor(Math.random() * emojis.length)];
+          if (emoji && !variedMain.endsWith(emoji)) {
+            variedMain = `${variedMain} ${emoji}`;
+          }
+        }
+        const tags = [...hashtagMatches];
+        if (tags.length >= 2) {
+          for (let i = tags.length - 1; i > 0; i -= 1) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [tags[i], tags[j]] = [tags[j], tags[i]];
+          }
+        }
+        result = tags.length > 0 ? `${variedMain} ${tags.join(' ')}`.trim() : variedMain;
+        if (result !== prevCaption || (tags.length < 2 && hasSpintax)) break;
+      }
+      return result;
+    }
+
     function applyBulkCaption() {
       const base = document.getElementById('bulkCaptionInput').value.trim();
       if (!base) return showToast('Vui lòng nhập mẫu tiêu đề chung.');
       const autoNum = document.getElementById('bulkAutoNumber').checked;
+      const enableVariation = document.getElementById('bulkAutoVariation')?.checked !== false;
       let counter = 0;
+      let prevCaption = '';
       document.querySelectorAll('#queueBody tr').forEach((tr) => {
         const status = tr.querySelector('.badge')?.textContent?.trim();
         if (status === 'PENDING') {
           counter += 1;
-          tr.querySelector('.job-caption').value = autoNum ? `${base} #${counter}` : base;
+          const filename = tr.querySelector('td:nth-child(2)')?.textContent?.trim() || '';
+          let varied = generateShopeeVariedCaption(base, counter - 1, filename, enableVariation, prevCaption);
+          if (autoNum) varied = `${varied} #${counter}`;
+          prevCaption = varied;
+          const captionEl = tr.querySelector('.job-caption');
+          if (captionEl) {
+            captionEl.value = varied;
+            captionEl.dispatchEvent(new Event('input', { bubbles: true }));
+            captionEl.dispatchEvent(new Event('change', { bubbles: true }));
+          }
         }
       });
       showToast(`Đã áp dụng tiêu đề cho ${counter} video PENDING. Nhớ bấm "Lưu toàn bộ thay đổi danh sách".`);
@@ -1094,6 +1208,7 @@
           ? getMinValidStartDatetimeLocal()
           : toDatetimeLocalValue(c.startTime);
       document.getElementById('t_intervalMin').value = c.intervalMinutesMin ?? 60;
+      document.getElementById('t_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
       document.getElementById('t_intervalMax').value = c.intervalMinutesMax ?? 120;
       document.getElementById('t_defaultCommunity').value = c.defaultCommunity || '';
       const bulkCommEl = document.getElementById('t_bulkCommunity');
@@ -1136,6 +1251,7 @@
         publishMode: document.getElementById('t_publishMode').value,
         startTime: startVal ? `${startVal}:00+07:00` : tState.campaign.startTime,
         intervalMinutesMin: Number(document.getElementById('t_intervalMin').value),
+        autoMinimizeWindow: document.getElementById('t_autoMinimizeWindow').checked,
         intervalMinutesMax: Number(document.getElementById('t_intervalMax').value),
         defaultCommunity: document.getElementById('t_defaultCommunity').value.trim()
       };
@@ -1180,13 +1296,25 @@
     async function applyThreadsBulkCaption() {
       const text = document.getElementById('t_bulkCaption').value.trim().slice(0, 500);
       if (!text) return showToast('Vui lòng nhập nội dung chung.');
+      const enableVariation = document.getElementById('t_bulkAutoVariation')?.checked !== false;
       let count = 0;
+      let prevCaption = '';
       document.querySelectorAll('#t_queueBody tr').forEach((tr) => {
         if (tr.querySelector('.badge')?.textContent?.trim() === 'PENDING') {
-          const ta = tr.querySelector('.t-caption');
-          ta.value = text;
-          ta.nextElementSibling.textContent = `${text.length}/500`;
           count += 1;
+          const filename = tr.querySelector('td:nth-child(2)')?.textContent?.trim() || '';
+          let varied = generateShopeeVariedCaption(text, count - 1, filename, enableVariation, prevCaption);
+          if (varied.length > 500) {
+            varied = varied.slice(0, 500);
+          }
+          prevCaption = varied;
+          const ta = tr.querySelector('.t-caption');
+          ta.value = varied;
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+          ta.dispatchEvent(new Event('change', { bubbles: true }));
+          if (ta.nextElementSibling) {
+            ta.nextElementSibling.textContent = `${varied.length}/500`;
+          }
         }
       });
       await saveThreadsQueue();
@@ -1287,6 +1415,8 @@
       document.getElementById('fb_intervalMax').value = c.intervalMinutesMax ?? 120;
       document.getElementById('fb_defaultAffiliateUrl').value = c.defaultAffiliateUrl || '';
       document.getElementById('fb_defaultAffiliateTitle').value = c.defaultAffiliateTitle || '';
+      document.getElementById('fb_shareToStory').checked = c.shareToStory !== false;
+      document.getElementById('fb_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
       renderFbQueue();
       renderFbWorkerState();
     }
@@ -1324,7 +1454,9 @@
         intervalMinutesMin: Number(document.getElementById('fb_intervalMin').value),
         intervalMinutesMax: Number(document.getElementById('fb_intervalMax').value),
         defaultAffiliateUrl: document.getElementById('fb_defaultAffiliateUrl').value.trim(),
-        defaultAffiliateTitle: document.getElementById('fb_defaultAffiliateTitle').value.trim()
+        defaultAffiliateTitle: document.getElementById('fb_defaultAffiliateTitle').value.trim(),
+        shareToStory: document.getElementById('fb_shareToStory').checked,
+        autoMinimizeWindow: document.getElementById('fb_autoMinimizeWindow').checked
       };
       const res = await fetch('/api/facebook/config', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
@@ -1361,11 +1493,19 @@
     async function applyFbBulkCaption() {
       const text = document.getElementById('fb_bulkCaption').value.trim();
       if (!text) return showToast('Vui lòng nhập mô tả chung.');
+      const enableVariation = document.getElementById('fb_bulkAutoVariation')?.checked !== false;
       let count = 0;
+      let prevCaption = '';
       document.querySelectorAll('#fb_queueBody tr').forEach((tr) => {
         if (tr.querySelector('.badge')?.textContent?.trim() === 'PENDING') {
-          tr.querySelector('.fb-caption').value = text;
           count += 1;
+          const filename = tr.querySelector('td:nth-child(2)')?.textContent?.trim() || '';
+          const varied = generateShopeeVariedCaption(text, count - 1, filename, enableVariation, prevCaption);
+          prevCaption = varied;
+          const ta = tr.querySelector('.fb-caption');
+          ta.value = varied;
+          ta.dispatchEvent(new Event('input', { bubbles: true }));
+          ta.dispatchEvent(new Event('change', { bubbles: true }));
         }
       });
       await saveFbQueue();
@@ -1459,6 +1599,7 @@
           ? getMinValidStartDatetimeLocal()
           : toDatetimeLocalValue(c.startTime);
       document.getElementById('ig_intervalMin').value = c.intervalMinutesMin ?? 60;
+      document.getElementById('ig_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
       document.getElementById('ig_intervalMax').value = c.intervalMinutesMax ?? 120;
       renderIgQueue();
       renderIgWorkerState();
@@ -1491,6 +1632,7 @@
         publishMode: document.getElementById('ig_publishMode').value,
         startTime: startVal ? `${startVal}:00+07:00` : igState.campaign.startTime,
         intervalMinutesMin: Number(document.getElementById('ig_intervalMin').value),
+        autoMinimizeWindow: document.getElementById('ig_autoMinimizeWindow').checked,
         intervalMinutesMax: Number(document.getElementById('ig_intervalMax').value)
       };
       const res = await fetch('/api/instagram/config', {
@@ -1605,6 +1747,7 @@
       ytState = await res.json();
       const c = ytState.campaign || {};
       document.getElementById('yt_mediaInputDir').value = c.mediaInputDir || './input_videos';
+      document.getElementById('yt_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
       document.getElementById('yt_publishMode').value = c.publishMode || 'schedule';
       const startMs = c.startTime ? new Date(c.startTime).getTime() : NaN;
       document.getElementById('yt_startTime').value =
@@ -1661,6 +1804,7 @@
       const startVal = document.getElementById('yt_startTime').value;
       const payload = {
         mediaInputDir: document.getElementById('yt_mediaInputDir').value.trim(),
+        autoMinimizeWindow: document.getElementById('yt_autoMinimizeWindow').checked,
         publishMode: document.getElementById('yt_publishMode').value,
         startTime: startVal ? `${startVal}:00+07:00` : ytState.campaign.startTime,
         minIntervalMinutes: Number(document.getElementById('yt_minInterval').value),
@@ -1894,7 +2038,7 @@
         });
       }
       const el = document.getElementById(`tc_cardPreview_${idx}`);
-      if (el) el.textContent = `=> "${tpl.replace(/https?:\/\/\S+/gi, '').trim()}"`;
+      if (el) el.textContent = `=> "${tpl.trim()}"`;
     }
 
     async function loadTcState(options = {}) {
@@ -1916,6 +2060,7 @@
         document.getElementById('tc_aiFilterEnabled').checked = c.aiFilterEnabled !== false;
         document.getElementById('tc_aiMinScore').value = c.aiMinScore ?? 7;
         document.getElementById('tc_geminiApiKey').value = c.geminiApiKey || '';
+        document.getElementById('tc_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
         document.getElementById('tc_aiTargetPrompt').value = c.aiTargetPrompt || '';
         tcCards = normalizeTcCards(c.commentTemplates);
         renderTcCards();
@@ -1976,6 +2121,7 @@
         aiFilterEnabled: document.getElementById('tc_aiFilterEnabled').checked,
         aiMinScore: Number(document.getElementById('tc_aiMinScore').value) || 7,
         geminiApiKey: document.getElementById('tc_geminiApiKey').value.trim(),
+        autoMinimizeWindow: document.getElementById('tc_autoMinimizeWindow').checked,
         aiTargetPrompt: document.getElementById('tc_aiTargetPrompt').value.trim(),
         commentTemplates: tcCards.map((c, idx) => ({
           id: c.id || `tpl_${idx + 1}`,
@@ -2007,6 +2153,57 @@
       await fetch('/api/threads-comment/stop', { method: 'POST' });
       showToast('Đã gửi tín hiệu dừng khẩn cấp.');
       await loadTcState();
+    }
+
+    async function openShopeeLogin() {
+      try {
+        showToast('Đang mở cửa sổ Chrome để đăng nhập Shopee...');
+        const res = await fetch('/api/shopee/open-login', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) return showToast(`Lỗi: ${data.error || 'Không thể mở Chrome'}`);
+        showToast('Đã mở cửa sổ Chrome — hãy đăng nhập Shopee trên cửa sổ đó, sau đó đóng Chrome và bấm Chạy tiếp.');
+        await loadState();
+      } catch (err) {
+        showToast(`Lỗi kết nối: ${err.message}`);
+      }
+    }
+
+    async function resetShopeeStatus() {
+      try {
+        const res = await fetch('/api/shopee/reset-status', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) return showToast(`Lỗi: ${data.error || 'Không thể làm mới trạng thái'}`);
+        showToast(`Đã khôi phục ${data.resetCount} video về PENDING và dọn ${data.deletedImages} ảnh lỗi cũ.`);
+        await loadState();
+      } catch (err) {
+        showToast(`Lỗi kết nối: ${err.message}`);
+      }
+    }
+
+    async function pickFolderForInput(inputId, promptText) {
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      try {
+        const res = await fetch('/api/pick-folder', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            defaultPath: input.value.trim(),
+            prompt: promptText || 'Chọn thư mục chứa media'
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || 'Không thể mở hộp thoại Finder');
+          return;
+        }
+        if (data.canceled || !data.ok || !data.path) return;
+        input.value = data.path;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch (err) {
+        showToast('Lỗi kết nối khi mở Finder: ' + err.message);
+      }
     }
 
     loadState();

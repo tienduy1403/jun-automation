@@ -125,7 +125,7 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
     const currentUrl = page.url();
     if (/signin|login|passport\.shopee/i.test(currentUrl)) {
       throw new Error(
-        `CHUA_DANG_NHAP: Trinh duyet bi chuyen huong toi trang dang nhap (${currentUrl}). Hay chay npm run inspect-dom de dang nhap lai.`
+        `CHUA_DANG_NHAP: Phien dang nhap Shopee da het han (${currentUrl}). Vui long bam nut "Dang nhap lai" o muc 3 tren Web Dashboard de dang nhap roi chay lai.`
       );
     }
 
@@ -479,7 +479,11 @@ async function runShopeeQueue(options = {}) {
       await existingPages[i].close().catch(() => {});
     }
   }
-  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  if (campaignConfig.autoMinimizeWindow !== false) {
+    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  } else {
+    await writeLog('INFO', 'Giu cua so trinh duyet hien thi (autoMinimizeWindow = false).');
+  }
 
   let consecutiveErrors = 0;
   let processed = 0;
@@ -547,6 +551,15 @@ async function runShopeeQueue(options = {}) {
           'ERROR',
           `Job ${job.id} that bai (loi lien tiep ${consecutiveErrors}/${CIRCUIT_BREAKER_THRESHOLD}): ${err.message} | Screenshot: ${screenshotPath}`
         );
+
+        if (/CHUA_DANG_NHAP/i.test(err.message || '')) {
+          circuitBroken = true;
+          await writeLog(
+            'WARN',
+            'CHUA_DANG_NHAP: Dung ngay phien chay hien tai. Vui long bam nut "Dang nhap lai" o muc 3 tren Web Dashboard.'
+          );
+          break;
+        }
 
         if (consecutiveErrors >= CIRCUIT_BREAKER_THRESHOLD) {
           circuitBroken = true;

@@ -305,7 +305,11 @@ async function runYoutubeQueue(options = {}) {
   const browser = await chromium.connectOverCDP(YT_CDP_URL);
   const context = browser.contexts()[0];
   if (context && context.pages().length > 0) {
-    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+    if (cfg.autoMinimizeWindow !== false) {
+      await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+    } else {
+      await writeLog('INFO', '[YouTube] Giu cua so trinh duyet hien thi (autoMinimizeWindow = false).');
+    }
   }
 
   let consecutiveErrors = 0;

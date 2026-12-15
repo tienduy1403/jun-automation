@@ -21,7 +21,7 @@ function resolveSpinText(template) {
   }
   result = result
     .split(/\r?\n/)
-    .map((line) => line.replace(/https?:\/\/\S+/gi, '').replace(/[ \t]+/g, ' ').trim())
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
     .join('\n')
     .trim();
   return result;

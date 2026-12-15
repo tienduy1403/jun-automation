@@ -116,6 +116,92 @@ async function processSingleFacebookPost(context, job, cfg, options = {}) {
       await humanDelay(actionDelayMs);
     }
 
+    // Bat "Chia se len tin" (Share to story) neu cfg.shareToStory !== false
+    if (cfg.shareToStory !== false) {
+      try {
+        const storyBtn = page
+          .locator('[role="button"]')
+          .filter({ hasText: /Chia sẻ lên tin|Share to story/i })
+          .first();
+        if (await storyBtn.isVisible().catch(() => false)) {
+          const storyText = (await storyBtn.textContent().catch(() => '')) || '';
+          if (/Bật|On/i.test(storyText) && !/Tắt|Off/i.test(storyText)) {
+            await writeLog('INFO', '[FB-STORY] Da o trang thai Bat chia se len tin.');
+          } else if (/Tắt|Off/i.test(storyText)) {
+            await storyBtn.scrollIntoViewIfNeeded().catch(() => {});
+            const btnBox = await storyBtn.boundingBox().catch(() => null);
+            if (btnBox) {
+              await page.mouse.click(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
+            } else {
+              await storyBtn.click({ force: true });
+            }
+            await humanDelay(700);
+
+            const storyHeading = page
+              .locator('h2, span, div')
+              .filter({ hasText: /^Bạn muốn chia sẻ lên tin\?$|^Share to story\?$/i })
+              .last();
+            await storyHeading.waitFor({ state: 'visible', timeout: 8000 });
+
+            const shareOnceRadio = page
+              .locator('input[type="radio"][name="share_to_story"][value="shareOnce"]')
+              .last();
+            const isRadioSelected = async () =>
+              shareOnceRadio
+                .evaluate((el) => Boolean(el.checked || el.getAttribute('aria-checked') === 'true'))
+                .catch(() => false);
+
+            if (!(await isRadioSelected())) {
+              const thisReelRow = page
+                .locator('label, div, span')
+                .filter({ hasText: /^Chỉ chia sẻ thước phim này$|^Share this reel only$/i })
+                .last();
+              const rowBox = await thisReelRow.boundingBox().catch(() => null);
+              if (rowBox) {
+                await page.mouse.click(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height / 2);
+              } else {
+                await shareOnceRadio.click({ force: true }).catch(() => {});
+              }
+              await humanDelay(400);
+
+              if (!(await isRadioSelected())) {
+                await shareOnceRadio
+                  .evaluate((el) => {
+                    el.click();
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                  })
+                  .catch(() => {});
+                await humanDelay(400);
+              }
+            }
+
+            if (await isRadioSelected()) {
+              await writeLog('INFO', '[FB-STORY] Da chon Chi chia se thuoc phim nay (shareOnce).');
+            }
+
+            const saveStoryBtn = page
+              .locator('[role="button"][aria-label="Lưu"], [role="button"]')
+              .filter({ hasText: /^Lưu$|^Save$/i })
+              .last();
+            await page
+              .waitForFunction(
+                (btn) => btn && !btn.hasAttribute('disabled') && btn.getAttribute('aria-disabled') !== 'true',
+                await saveStoryBtn.elementHandle(),
+                { timeout: 6000 }
+              )
+              .catch(() => {});
+            await saveStoryBtn.click({ force: true });
+            await storyHeading.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+            await writeLog('INFO', `[FB-STORY] Da chon chia se len tin va bam Luu cho ${job.fileName}.`);
+            await humanDelay(actionDelayMs);
+          }
+        }
+      } catch (storyErr) {
+        await writeLog('WARN', `[FB-STORY] Khong bat duoc chia se len tin: ${storyErr.message}`);
+        await page.keyboard.press('Escape').catch(() => {});
+      }
+    }
+
     // Len lich neu publishMode === "schedule"
     if (cfg.publishMode === 'schedule') {
       let effectiveIso = job.scheduledAt;
@@ -201,7 +287,11 @@ async function runFacebookQueue(options = {}) {
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
-  await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  if (cfg.autoMinimizeWindow !== false) {
+    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  } else {
+    await writeLog('INFO', '[Facebook] Giu cua so trinh duyet hien thi (autoMinimizeWindow = false).');
+  }
 
   let consecutiveErrors = 0;
   let processed = 0;

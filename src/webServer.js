@@ -1,6 +1,8 @@
 const http = require('http');
 const fs = require('fs/promises');
+const fsSync = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const {
   ROOT_DIR,
   loadCampaignConfig,
@@ -13,6 +15,7 @@ const {
   resetFailedToPending
 } = require('./queueManager');
 const { runShopeeQueue, LOGS_DIR } = require('./shopeeWorker');
+const { launchShopeePersistentContext } = require('./recordShopee');
 const {
   resolveMediaInputDir,
   loadThreadsConfig,
@@ -118,6 +121,9 @@ async function listRecentScreenshots() {
   }
 }
 
+let isPickingFolder = false;
+let shopeeLoginContext = null;
+
 async function handleRequest(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
 
@@ -136,6 +142,140 @@ async function handleRequest(req, res) {
         listRecentScreenshots()
       ]);
       sendJson(res, 200, { campaign, queue, workerState: channelStates.shopee, shopeeRunning: channelStates.shopee.running, channelStates, screenshots });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/pick-folder') {
+      if (isPickingFolder) {
+        sendJson(res, 409, { ok: false, error: 'Đang mở hộp thoại chọn thư mục...' });
+        return;
+      }
+      isPickingFolder = true;
+      try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const defaultPath = typeof body.defaultPath === 'string' ? body.defaultPath.trim() : '';
+        const promptText = typeof body.prompt === 'string' && body.prompt.trim()
+          ? body.prompt.trim()
+          : 'Chọn thư mục chứa media';
+
+        let resolvedDefault = '';
+        if (defaultPath) {
+          const candidate = path.isAbsolute(defaultPath) ? defaultPath : path.resolve(ROOT_DIR, defaultPath);
+          try {
+            if (fsSync.existsSync(candidate) && fsSync.statSync(candidate).isDirectory()) {
+              resolvedDefault = candidate;
+            }
+          } catch (_) {}
+        }
+
+        const appleScript = [
+          'on run argv',
+          '  set promptText to item 1 of argv',
+          '  if (count of argv) > 1 then',
+          '    set defaultDir to POSIX file (item 2 of argv)',
+          '    set chosenFolder to choose folder with prompt promptText default location defaultDir',
+          '  else',
+          '    set chosenFolder to choose folder with prompt promptText',
+          '  end if',
+          '  return POSIX path of chosenFolder',
+          'end run'
+        ].join('\n');
+
+        const osascriptArgs = resolvedDefault
+          ? ['-e', appleScript, promptText, resolvedDefault]
+          : ['-e', appleScript, promptText];
+
+        const result = await new Promise((resolve) => {
+          execFile('osascript', osascriptArgs, { timeout: 120000 }, (err, stdout, stderr) => {
+            if (err) {
+              const errMsg = `${stderr || ''} ${err.message || ''}`;
+              if (/User canceled|-128/i.test(errMsg)) {
+                resolve({ ok: false, canceled: true });
+                return;
+              }
+              resolve({ ok: false, error: err.message || 'Không thể mở hộp thoại Finder' });
+              return;
+            }
+            let picked = (stdout || '').trim();
+            if (picked.length > 1 && picked.endsWith('/')) {
+              picked = picked.slice(0, -1);
+            }
+            if (!picked) {
+              resolve({ ok: false, canceled: true });
+              return;
+            }
+            resolve({ ok: true, path: picked });
+          });
+        });
+
+        if (result.ok) {
+          sendJson(res, 200, { ok: true, path: result.path });
+        } else if (result.canceled) {
+          sendJson(res, 200, { ok: false, canceled: true });
+        } else {
+          sendJson(res, 500, { ok: false, error: result.error });
+        }
+      } finally {
+        isPickingFolder = false;
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/shopee/open-login') {
+      if (channelStates.shopee.running) {
+        sendJson(res, 409, { error: 'Worker Shopee đang chạy. Vui lòng dừng worker trước khi mở trình duyệt đăng nhập.' });
+        return;
+      }
+      if (shopeeLoginContext) {
+        sendJson(res, 409, { error: 'Cửa sổ đăng nhập Shopee đang mở. Vui lòng đăng nhập và đóng cửa sổ Chrome đó trước.' });
+        return;
+      }
+      try {
+        const context = await launchShopeePersistentContext({ headless: false });
+        shopeeLoginContext = context;
+        context.on('close', () => {
+          shopeeLoginContext = null;
+        });
+
+        const page = context.pages()[0] || (await context.newPage());
+        await page
+          .goto('https://banhang.shopee.vn/creator-center/video-upload/upload', {
+            waitUntil: 'domcontentloaded',
+            timeout: 45000
+          })
+          .catch(() => {});
+        await page.bringToFront().catch(() => {});
+
+        const resetRes = await resetFailedToPending();
+        sendJson(res, 200, {
+          ok: true,
+          profileDir: 'chrome_profile_shopee',
+          resetCount: resetRes.resetCount
+        });
+      } catch (err) {
+        shopeeLoginContext = null;
+        sendJson(res, 500, { error: err.message || 'Không thể mở trình duyệt đăng nhập Shopee' });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/shopee/reset-status') {
+      if (channelStates.shopee.running) {
+        sendJson(res, 409, { error: 'Worker Shopee đang chạy, không thể reset trạng thái.' });
+        return;
+      }
+      const result = await resetFailedToPending();
+      let deletedImages = 0;
+      try {
+        const files = await fs.readdir(LOGS_DIR);
+        for (const f of files) {
+          if (/^error-.*\.png$/i.test(f)) {
+            await fs.unlink(path.join(LOGS_DIR, f)).catch(() => {});
+            deletedImages += 1;
+          }
+        }
+      } catch (_) {}
+      sendJson(res, 200, { ok: true, resetCount: result.resetCount, deletedImages });
       return;
     }
 
