@@ -193,19 +193,28 @@
     <section class="card">
       <h2>2. Danh sách Video & Soạn Tiêu đề (Caption)</h2>
       <div style="background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);">
-        <label>Điền tiêu đề hàng loạt cho tất cả video PENDING</label>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-          <input type="text" id="bulkCaptionInput" style="flex:1;min-width:260px;" placeholder="Nhập mẫu tiêu đề chung..." />
-          <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;">
+        <div style="margin-bottom:8px;">
+          <label style="display:block;margin-bottom:4px;">Tiêu đề mẫu (hỗ trợ biến thể {từ 1|từ 2}, {stt}, {name})</label>
+          <input type="text" id="bulkCaptionInput" style="width:100%;" placeholder="Nhập mẫu tiêu đề chung... Ví dụ: {Review|Trên tay} túi tote {name}" />
+        </div>
+        <div style="margin-bottom:8px;">
+          <label style="display:block;margin-bottom:4px;">Hashtag (cách nhau bằng dấu cách hoặc xuống dòng, ví dụ: #tuitote #tuixachnu #junstore)</label>
+          <textarea id="bulkHashtagInput" rows="2" style="width:100%;" placeholder="#tuitote #tuixachnu #junstore"></textarea>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:10px;">
+          <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;">
             <input type="checkbox" id="bulkAutoNumber" /> Tự đánh số (#1, #2...)
           </label>
-          <button type="button" class="outline" onclick="applyBulkCaption()">Áp dụng cho tất cả video PENDING</button>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
           <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;">
             <input type="checkbox" id="bulkAutoVariation" checked /> Tự động biến tấu nhẹ từng dòng tránh trùng lặp
           </label>
-          <span style="font-size:11px;color:var(--muted);">Hỗ trợ {từ 1|từ 2}, {stt}, {name} và tự đảo thứ tự #hashtag cho từng video PENDING</span>
+          <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;font-size:12px;">
+            <input type="checkbox" id="bulkShuffleHashtags" checked /> Tự động đảo vị trí #hashtag cho từng video
+          </label>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button type="button" class="outline" onclick="saveShopeeBulkTemplate()">Lưu mẫu để dùng lại</button>
+          <button type="button" class="outline" onclick="applyBulkCaption()">Áp dụng cho tất cả video PENDING</button>
         </div>
       </div>
 
@@ -239,6 +248,8 @@
       <div class="row-actions">
         <button type="button" class="warn" id="btnDryRun" onclick="triggerRun(true)">Chạy thử 1 video (Dry Run)</button>
         <button type="button" class="success" id="btnRealRun" onclick="triggerRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
+        <button type="button" class="outline" id="btnShopeeStop" onclick="stopShopeeWorker(false)">Dừng</button>
+        <button type="button" class="outline" id="btnShopeeForceStop" style="border-color:#dc2626;color:#dc2626;" onclick="stopShopeeWorker(true)">Bắt buộc dừng</button>
         <button type="button" class="outline" onclick="resetShopeeStatus()">Làm mới trạng thái</button>
         <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openShopeeLogin()">Đăng nhập lại</button>
       </div>
@@ -815,6 +826,11 @@
         productMatchMode: document.getElementById('productMatchMode').value,
         keepSourceFiles: document.getElementById('keepSourceFiles').checked,
         autoMinimizeWindow: document.getElementById('autoMinimizeWindow').checked,
+        bulkTitleTemplate: document.getElementById('bulkCaptionInput').value,
+        bulkHashtags: document.getElementById('bulkHashtagInput').value,
+        bulkAutoNumber: document.getElementById('bulkAutoNumber').checked,
+        bulkAutoVary: document.getElementById('bulkAutoVariation').checked,
+        bulkShuffleHashtags: document.getElementById('bulkShuffleHashtags').checked,
         fixedProducts
       };
       const cfgRes = await fetch('/api/campaign', {
@@ -978,6 +994,11 @@
         document.getElementById('productMatchMode').value = c.productMatchMode || 'first';
         document.getElementById('keepSourceFiles').checked = c.keepSourceFiles !== false;
         document.getElementById('autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
+        document.getElementById('bulkCaptionInput').value = c.bulkTitleTemplate || '';
+        document.getElementById('bulkHashtagInput').value = c.bulkHashtags || '';
+        document.getElementById('bulkAutoNumber').checked = Boolean(c.bulkAutoNumber);
+        document.getElementById('bulkAutoVariation').checked = c.bulkAutoVary !== false;
+        document.getElementById('bulkShuffleHashtags').checked = c.bulkShuffleHashtags !== false;
         fixedProducts = Array.isArray(c.fixedProducts) ? [...c.fixedProducts] : [];
         renderProducts();
       }
@@ -998,6 +1019,11 @@
         productMatchMode: document.getElementById('productMatchMode').value,
         keepSourceFiles: document.getElementById('keepSourceFiles').checked,
         autoMinimizeWindow: document.getElementById('autoMinimizeWindow').checked,
+        bulkTitleTemplate: document.getElementById('bulkCaptionInput').value,
+        bulkHashtags: document.getElementById('bulkHashtagInput').value,
+        bulkAutoNumber: document.getElementById('bulkAutoNumber').checked,
+        bulkAutoVary: document.getElementById('bulkAutoVariation').checked,
+        bulkShuffleHashtags: document.getElementById('bulkShuffleHashtags').checked,
         fixedProducts
       };
       const res = await fetch('/api/campaign', {
@@ -1077,30 +1103,82 @@
       return result;
     }
 
+    async function saveShopeeBulkTemplate(silent = false) {
+      const payload = {
+        bulkTitleTemplate: document.getElementById('bulkCaptionInput').value,
+        bulkHashtags: document.getElementById('bulkHashtagInput').value,
+        bulkAutoNumber: document.getElementById('bulkAutoNumber').checked,
+        bulkAutoVary: document.getElementById('bulkAutoVariation').checked,
+        bulkShuffleHashtags: document.getElementById('bulkShuffleHashtags').checked
+      };
+      try {
+        const res = await fetch('/api/campaign', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (!silent) showToast(`Lỗi lưu mẫu: ${data.error || res.statusText}`);
+          return;
+        }
+        if (!silent) showToast('Đã lưu mẫu Tiêu đề & Hashtag để dùng lại.');
+      } catch (err) {
+        if (!silent) showToast(`Lỗi lưu mẫu: ${err.message}`);
+      }
+    }
+
+    function buildShopeeHashtags(rawHashtags, shuffle, prevHashtagStr) {
+      const tags = String(rawHashtags || '')
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+      if (tags.length === 0) return '';
+      if (!shuffle || tags.length < 2) return tags.join(' ');
+      let candidate = [...tags];
+      for (let attempt = 0; attempt < 5; attempt++) {
+        candidate = [...tags].sort(() => Math.random() - 0.5);
+        if (candidate.join(' ') !== prevHashtagStr) break;
+      }
+      return candidate.join(' ');
+    }
+
     function applyBulkCaption() {
-      const base = document.getElementById('bulkCaptionInput').value.trim();
-      if (!base) return showToast('Vui lòng nhập mẫu tiêu đề chung.');
+      const titleTpl = document.getElementById('bulkCaptionInput').value.trim();
+      const rawHashtags = document.getElementById('bulkHashtagInput').value.trim();
+      if (!titleTpl && !rawHashtags) return showToast('Vui lòng nhập Tiêu đề mẫu hoặc Hashtag.');
+
+      saveShopeeBulkTemplate(true);
+
       const autoNum = document.getElementById('bulkAutoNumber').checked;
       const enableVariation = document.getElementById('bulkAutoVariation')?.checked !== false;
+      const shuffleHashtags = document.getElementById('bulkShuffleHashtags')?.checked !== false;
       let counter = 0;
-      let prevCaption = '';
+      let prevTitle = '';
+      let prevHashtags = '';
       document.querySelectorAll('#queueBody tr').forEach((tr) => {
         const status = tr.querySelector('.badge')?.textContent?.trim();
         if (status === 'PENDING') {
           counter += 1;
           const filename = tr.querySelector('td:nth-child(2)')?.textContent?.trim() || '';
-          let varied = generateShopeeVariedCaption(base, counter - 1, filename, enableVariation, prevCaption);
-          if (autoNum) varied = `${varied} #${counter}`;
-          prevCaption = varied;
+          let titlePart = '';
+          if (titleTpl) {
+            titlePart = generateShopeeVariedCaption(titleTpl, counter - 1, filename, enableVariation, prevTitle);
+            if (autoNum) titlePart = `${titlePart} #${counter}`;
+            prevTitle = titlePart;
+          }
+          const hashtagPart = buildShopeeHashtags(rawHashtags, shuffleHashtags, prevHashtags);
+          prevHashtags = hashtagPart;
+          const combined = [titlePart, hashtagPart].filter(Boolean).join(' ').trim();
           const captionEl = tr.querySelector('.job-caption');
           if (captionEl) {
-            captionEl.value = varied;
+            captionEl.value = combined;
             captionEl.dispatchEvent(new Event('input', { bubbles: true }));
             captionEl.dispatchEvent(new Event('change', { bubbles: true }));
           }
         }
       });
-      showToast(`Đã áp dụng tiêu đề cho ${counter} video PENDING. Nhớ bấm "Lưu toàn bộ thay đổi danh sách".`);
+      showToast(`Đã áp dụng tiêu đề & hashtag cho ${counter} video PENDING. Nhớ bấm "Lưu toàn bộ thay đổi danh sách".`);
     }
 
     async function saveQueueChanges() {
@@ -1143,6 +1221,25 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 video (Dry Run)...' : 'Đã kích hoạt chạy thật hàng đợi.');
       await loadState();
+    }
+
+    async function stopShopeeWorker(force) {
+      if (force && !confirm('Bắt buộc dừng sẽ đóng ngay trình duyệt Shopee đang chạy và giải phóng trạng thái. Tiếp tục?')) {
+        return;
+      }
+      try {
+        const res = await fetch('/api/shopee/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force: Boolean(force) })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể dừng Shopee Worker');
+        if (typeof loadState === 'function') await loadState();
+        alert(data.message || 'Đã gửi lệnh dừng.');
+      } catch (err) {
+        alert('Lỗi khi dừng Shopee Worker: ' + err.message);
+      }
     }
 
     function switchTab(tab) {

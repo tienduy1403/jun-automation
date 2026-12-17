@@ -17,6 +17,19 @@ const LOGS_DIR = path.join(ROOT_DIR, 'logs');
 const WORKER_LOG_FILE = path.join(LOGS_DIR, 'worker.log');
 const CIRCUIT_BREAKER_THRESHOLD = 2;
 
+let stopRequested = false;
+let activeBrowserContext = null;
+
+async function requestStopShopee(force = false) {
+  stopRequested = true;
+  if (force && activeBrowserContext) {
+    try {
+      await activeBrowserContext.close();
+    } catch (_) {}
+    activeBrowserContext = null;
+  }
+}
+
 /**
  * Append a timestamped line to logs/worker.log and print to console.
  */
@@ -199,40 +212,102 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
         .first();
 
       for (const keyword of products) {
-        await searchInput.click();
-        await searchInput.fill('');
-        await searchInput.fill(keyword);
+        const normalizeText = (s) =>
+          String(s || '')
+            .normalize('NFC')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
 
-        const applyBtn = modal.getByRole('button', { name: 'Áp dụng' }).first();
+        const beforeFirstRow = normalizeText(
+          await modal.locator('tr, [class*="item"], [class*="row"]').first().innerText().catch(() => '')
+        );
+
+        const modalSearchInput = modal.locator('input[placeholder="Tìm kiếm tên sản phẩm"]').first();
+        await modalSearchInput.waitFor({ state: 'visible', timeout: 10000 });
+        await modalSearchInput.click();
+        await modalSearchInput.fill('');
+        await modalSearchInput.fill(keyword);
+        await modalSearchInput.dispatchEvent('input');
+        await modalSearchInput.dispatchEvent('change');
+        await writeLog('INFO', `[SHOPEE-PRODUCT] Da nhap tu khoa vao o tim kiem: "${keyword}"`);
+
+        const applyBtn = modal
+          .locator('button, [role="button"]')
+          .filter({ hasText: /^Áp dụng$/ })
+          .first();
+        if ((await applyBtn.count()) === 0 || !(await applyBtn.isVisible().catch(() => false))) {
+          const btnTexts = await modal
+            .locator('button, [role="button"]')
+            .allInnerTexts()
+            .catch(() => []);
+          await writeLog('ERROR', `[SHOPEE-PRODUCT] Khong thay nut "Áp dụng" trong modal. Buttons: ${btnTexts.join(' | ')}`);
+          throw new Error('KHONG_THAY_NUT_AP_DUNG: Khong tim thay nut "Áp dụng" trong modal Them san pham.');
+        }
+
+        await applyBtn.scrollIntoViewIfNeeded();
         await applyBtn.click();
-        await humanDelay(Math.max(1200, actionDelayMs));
+        await writeLog('INFO', '[SHOPEE-PRODUCT] Da bam nut "Áp dụng" trong modal.');
 
-        const checkboxes = modal.locator('.eds-react-checkbox__indicator');
-        const count = await checkboxes.count();
-        if (count === 0) {
-          throw new Error(`KHONG_TIM_THAY_SAN_PHAM: Khong co ket qua nao cho tu khoa "${keyword}".`);
+        await page.waitForTimeout(1500);
+        const afterFirstRowCheck = normalizeText(
+          await modal.locator('tr, [class*="item"], [class*="row"]').first().innerText().catch(() => '')
+        );
+        if (afterFirstRowCheck === beforeFirstRow) {
+          await applyBtn.click({ force: true }).catch(() => {});
+          await modalSearchInput.press('Enter').catch(() => {});
+          await writeLog('INFO', '[SHOPEE-PRODUCT] Danh sach chua doi sau 1.5s, da bam force "Áp dụng" + Enter du phong.');
         }
 
         if (productMatchMode === 'exact') {
+          const targetLower = normalizeText(keyword);
           let matched = false;
-          const rows = modal.locator('tr, [class*="item"], [class*="row"]');
-          const rowCount = await rows.count();
-          const targetLower = keyword.trim().toLowerCase();
-          for (let i = 0; i < rowCount; i += 1) {
-            const rowText = (await rows.nth(i).innerText().catch(() => '')).trim().toLowerCase();
-            if (rowText.includes(targetLower)) {
-              const cb = rows.nth(i).locator('.eds-react-checkbox__indicator').first();
-              if ((await cb.count()) > 0) {
+          const deadline = Date.now() + 12000;
+          let lastSampleRows = [];
+
+          while (Date.now() < deadline) {
+            const rows = modal.locator('tr, [class*="item"], [class*="row"]');
+            const rowCount = await rows.count();
+            const samples = [];
+            for (let i = 0; i < rowCount; i += 1) {
+              const rowEl = rows.nth(i);
+              const cb = rowEl.locator('.eds-react-checkbox__indicator').first();
+              if ((await cb.count()) === 0) continue;
+              const combinedText = await rowEl
+                .evaluate((el) => {
+                  const titles = [...el.querySelectorAll('[title]')].map((n) => n.getAttribute('title') || '').join(' ');
+                  return `${el.innerText || ''} ${el.textContent || ''} ${titles}`;
+                })
+                .catch(() => '');
+              const rowText = normalizeText(combinedText);
+              if (rowText && samples.length < 5) samples.push(rowText.slice(0, 120));
+              if (rowText.includes(targetLower)) {
                 await cb.click({ force: true });
                 matched = true;
                 break;
               }
             }
+            lastSampleRows = samples;
+            if (matched) break;
+            await new Promise((r) => setTimeout(r, 400));
           }
+
           if (!matched) {
+            const curFirst = lastSampleRows[0] || '';
+            const listChanged = curFirst !== beforeFirstRow;
+            await writeLog(
+              'WARN',
+              `[SHOPEE-PRODUCT] Het timeout 12s cho "${keyword}" (listChanged=${listChanged}). 5 dong thuc te: ${lastSampleRows.join(' | ')}`
+            );
             throw new Error(`KHONG_TIM_THAY_SAN_PHAM_EXACT: Khong thay dong khop chinh xac "${keyword}".`);
           }
         } else {
+          await humanDelay(Math.max(1200, actionDelayMs));
+          const checkboxes = modal.locator('.eds-react-checkbox__indicator');
+          const count = await checkboxes.count();
+          if (count === 0) {
+            throw new Error(`KHONG_TIM_THAY_SAN_PHAM: Khong co ket qua nao cho tu khoa "${keyword}".`);
+          }
           await checkboxes.first().click({ force: true });
         }
 
@@ -424,8 +499,9 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
 
     return { dryRun: false };
   } catch (err) {
-    // Chup anh loi ngay truoc khi finally dong tab
-    if (page && !page.isClosed()) {
+    // Chup anh loi ngay truoc khi finally dong tab (bo qua neu context/page da bi dong)
+    const errMsg = err && err.message ? err.message : String(err || '');
+    if (page && !page.isClosed() && !errMsg.includes('Target page, context or browser has been closed')) {
       try {
         await fs.mkdir(LOGS_DIR, { recursive: true });
         const screenshotPath = path.join(LOGS_DIR, `error-${job.id}-${Date.now()}.png`);
@@ -446,6 +522,7 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
  * Run PENDING jobs in data/queue.json with circuit breaker & error screenshot capture.
  */
 async function runShopeeQueue(options = {}) {
+  stopRequested = false;
   const dryRun = Boolean(options.dryRun);
   const limit = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : Infinity;
 
@@ -469,6 +546,7 @@ async function runShopeeQueue(options = {}) {
   const context = await launchShopeePersistentContext({
     headless: Boolean(campaignConfig.headless)
   });
+  activeBrowserContext = context;
 
   // Giu 1 tab mo neo nhe (about:blank) va dong cac tab thua truoc khi chay lo
   const existingPages = context.pages();
@@ -572,7 +650,12 @@ async function runShopeeQueue(options = {}) {
       }
     }
   } finally {
-    await context.close().catch(() => {});
+    if (activeBrowserContext) {
+      await activeBrowserContext.close().catch(() => {});
+      activeBrowserContext = null;
+    } else {
+      await context.close().catch(() => {});
+    }
   }
 
   await writeLog(
@@ -588,5 +671,6 @@ module.exports = {
   LOGS_DIR,
   CIRCUIT_BREAKER_THRESHOLD,
   processSingleVideo,
-  runShopeeQueue
+  runShopeeQueue,
+  requestStopShopee
 };

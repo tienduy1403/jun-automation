@@ -14,7 +14,7 @@ const {
   reschedulePendingJobs,
   resetFailedToPending
 } = require('./queueManager');
-const { runShopeeQueue, LOGS_DIR } = require('./shopeeWorker');
+const { runShopeeQueue, LOGS_DIR, requestStopShopee } = require('./shopeeWorker');
 const { launchShopeePersistentContext } = require('./recordShopee');
 const {
   resolveMediaInputDir,
@@ -374,6 +374,24 @@ async function handleRequest(req, res) {
       return;
     }
 
+    if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopShopee(force);
+      if (force) {
+        channelStates.shopee.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.shopee.running,
+        message: force
+          ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
+      });
+      return;
+    }
+
     if (req.method === 'GET' && urlPath === '/api/threads/state') {
       const [campaign, queue, screenshots] = await Promise.all([
         loadThreadsConfig(),
@@ -462,6 +480,24 @@ async function handleRequest(req, res) {
         .catch((err) => { st.lastError = err.message; })
         .finally(() => { st.running = false; });
       sendJson(res, 202, { ok: true, workerState: st });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopShopee(force);
+      if (force) {
+        channelStates.shopee.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.shopee.running,
+        message: force
+          ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
+      });
       return;
     }
 
@@ -555,6 +591,24 @@ async function handleRequest(req, res) {
       return;
     }
 
+    if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopShopee(force);
+      if (force) {
+        channelStates.shopee.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.shopee.running,
+        message: force
+          ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
+      });
+      return;
+    }
+
     if (req.method === 'GET' && urlPath === '/api/instagram/state') {
       const [campaign, queue, screenshots] = await Promise.all([
         loadInstagramConfig(),
@@ -635,6 +689,24 @@ async function handleRequest(req, res) {
         .catch((err) => { st.lastError = err.message; })
         .finally(() => { st.running = false; });
       sendJson(res, 202, { ok: true, workerState: st });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopShopee(force);
+      if (force) {
+        channelStates.shopee.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.shopee.running,
+        message: force
+          ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
+      });
       return;
     }
 
@@ -729,6 +801,24 @@ async function handleRequest(req, res) {
         .catch((err) => { st.lastError = err.message; })
         .finally(() => { st.running = false; });
       sendJson(res, 202, { ok: true, workerState: st });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopShopee(force);
+      if (force) {
+        channelStates.shopee.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.shopee.running,
+        message: force
+          ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
+      });
       return;
     }
 
@@ -829,6 +919,24 @@ async function handleRequest(req, res) {
         .catch((err) => { st.lastError = err.message; })
         .finally(() => { st.running = false; });
       sendJson(res, 202, { ok: true, workerState: st });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopShopee(force);
+      if (force) {
+        channelStates.shopee.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.shopee.running,
+        message: force
+          ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
+      });
       return;
     }
 
