@@ -76,6 +76,25 @@ const {
   requestStopThreadsComment,
   getCommentWorkerProgress
 } = require('./threadsCommentWorker');
+const {
+  loadChiakiConfig,
+  saveChiakiConfig,
+  readChiakiQueue,
+  buildOrSyncChiakiQueue,
+  rescheduleChiakiPendingJobs,
+  updateChiakiQueueItems,
+  resetFailedToPending: resetChiakiFailedToPending
+} = require('./chiakiQueueManager');
+const {
+  openChiakiLoginChrome,
+  runChiakiQueue,
+  getChiakiStatus
+} = require('./chiakiWorker');
+
+let chiakiRunning = false;
+let chiakiStopRequested = false;
+let chiakiLastResult = null;
+let chiakiLastError = null;
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -823,6 +842,111 @@ async function handleRequest(req, res) {
       const buf = await fs.readFile(filePath);
       res.writeHead(200, { 'Content-Type': 'image/png' });
       res.end(buf);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/chiaki/config') {
+      const config = await loadChiakiConfig();
+      sendJson(res, 200, { config, running: chiakiRunning, lastResult: chiakiLastResult, lastError: chiakiLastError });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/config') {
+      const body = await readJsonBody(req);
+      const config = await saveChiakiConfig(body || {});
+      sendJson(res, 200, { ok: true, config });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/chiaki/status') {
+      sendJson(res, 200, {
+        ...getChiakiStatus(),
+        running: chiakiRunning,
+        lastResult: chiakiLastResult,
+        lastError: chiakiLastError
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/chiaki/queue') {
+      const queue = await readChiakiQueue();
+      sendJson(res, 200, {
+        queue,
+        running: chiakiRunning,
+        status: getChiakiStatus(),
+        lastResult: chiakiLastResult,
+        lastError: chiakiLastError
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/scan') {
+      const body = await readJsonBody(req);
+      if (body && typeof body.videoDir === 'string') {
+        await saveChiakiConfig({ videoDir: body.videoDir });
+      }
+      const result = await buildOrSyncChiakiQueue(body || {});
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/reschedule') {
+      const body = await readJsonBody(req);
+      const queue = await rescheduleChiakiPendingJobs(body && body.intervalMinutes);
+      sendJson(res, 200, { ok: true, queue });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/update-queue') {
+      const body = await readJsonBody(req);
+      const queue = await updateChiakiQueueItems(body && body.items);
+      sendJson(res, 200, { ok: true, queue });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/run') {
+      if (chiakiRunning) {
+        sendJson(res, 409, { error: 'Chiaki Worker đang chạy.' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const dryRun = Boolean(body && body.dryRun);
+      chiakiRunning = true;
+      chiakiStopRequested = false;
+      chiakiLastError = null;
+      chiakiLastResult = null;
+      runChiakiQueue({ dryRun, shouldStop: () => chiakiStopRequested })
+        .then((result) => { chiakiLastResult = result; })
+        .catch((err) => { chiakiLastError = err.message || String(err); })
+        .finally(() => { chiakiRunning = false; });
+      sendJson(res, 200, { ok: true, started: true, dryRun });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/stop') {
+      chiakiStopRequested = true;
+      sendJson(res, 200, { ok: true, stopping: true });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/open-login') {
+      const info = openChiakiLoginChrome();
+      sendJson(res, 200, { ok: true, ...info });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/reset-status') {
+      const result = await resetChiakiFailedToPending({ includeStuckRunning: !chiakiRunning });
+      const logsDir = path.join(ROOT_DIR, 'logs');
+      try {
+        const files = await fs.readdir(logsDir);
+        for (const f of files) {
+          if (f.startsWith('chiaki-error-') && f.endsWith('.png')) {
+            await fs.unlink(path.join(logsDir, f)).catch(() => {});
+          }
+        }
+      } catch (_) {}
+      sendJson(res, 200, { ok: true, ...result });
       return;
     }
 

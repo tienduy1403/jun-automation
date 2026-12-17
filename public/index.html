@@ -109,6 +109,7 @@
         <button type="button" id="tabBtnInstagram" class="outline" onclick="switchTab('instagram')">Instagram</button>
         <button type="button" id="tabBtnYoutube" class="outline" onclick="switchTab('youtube')">YouTube Shorts</button>
         <button type="button" id="tabBtnThreadsComment" class="outline" onclick="switchTab('threads-comment')">Threads Auto-Comment</button>
+        <button type="button" id="tabBtnChiaki" class="outline" onclick="switchTab('chiaki')">Chiaki Video</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
@@ -1151,17 +1152,20 @@
       document.getElementById('tab-instagram').style.display = tab === 'instagram' ? 'grid' : 'none';
       document.getElementById('tab-youtube').style.display = tab === 'youtube' ? 'grid' : 'none';
       document.getElementById('tab-threads-comment').style.display = tab === 'threads-comment' ? 'grid' : 'none';
+      document.getElementById('tab-chiaki').style.display = tab === 'chiaki' ? 'grid' : 'none';
       document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
       document.getElementById('tabBtnFacebook').className = tab === 'facebook' ? 'primary' : 'outline';
       document.getElementById('tabBtnInstagram').className = tab === 'instagram' ? 'primary' : 'outline';
       document.getElementById('tabBtnYoutube').className = tab === 'youtube' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreadsComment').className = tab === 'threads-comment' ? 'primary' : 'outline';
+      document.getElementById('tabBtnChiaki').className = tab === 'chiaki' ? 'primary' : 'outline';
       if (tab === 'threads') loadThreadsState();
       if (tab === 'facebook') loadFbState();
       if (tab === 'instagram') loadIgState();
       if (tab === 'youtube') loadYtState();
       if (tab === 'threads-comment') loadTcState();
+      if (tab === 'chiaki') loadChiakiState();
     }
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
@@ -2210,6 +2214,343 @@
     setInterval(() => {
       if (state.workerState && state.workerState.running) loadState({ preserveForm: true });
     }, 3000);
+  </script>
+  <div id="tab-chiaki" class="layout" style="display:none;">
+    <section class="card">
+      <h2>Cấu hình Chiaki Video</h2>
+      <div class="field">
+        <label>Thư mục nguồn Video</label>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="ck_videoDir" placeholder="/Users/.../videos" style="flex:1;" />
+          <button type="button" class="outline" onclick="ckPickFolder()">Chọn thư mục</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Từ khóa / Tên sản phẩm cần gắn (tùy chọn, bỏ trống để không gắn)</label>
+        <input type="text" id="ck_productKeyword" placeholder="Ví dụ: Túi tote chần bông..." />
+      </div>
+      <div class="field">
+        <label>Giãn cách giữa các video (phút)</label>
+        <input type="number" id="ck_intervalMinutes" min="1" value="15" />
+      </div>
+      <div class="field" style="display:flex; align-items:center; gap:8px;">
+        <input type="checkbox" id="ck_autoMinimizeWindow" checked style="width:auto;" />
+        <label for="ck_autoMinimizeWindow" style="margin:0;">Tự động ẩn cửa sổ Chrome xuống Dock khi chạy</label>
+      </div>
+      <div class="actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <button type="button" class="primary" onclick="ckSaveAndScan()">Lưu &amp; Quét Video</button>
+        <button type="button" class="outline" onclick="ckReschedule()">Chia lại lịch</button>
+        <button type="button" class="outline" onclick="ckOpenLogin()">Đăng nhập lại</button>
+        <button type="button" class="outline" onclick="ckResetStatus()">Làm mới trạng thái</button>
+      </div>
+
+      <hr style="margin:14px 0; border:none; border-top:1px solid #e5e7eb;" />
+      <h3>Điền hàng loạt Tiêu đề &amp; Mô tả (hỗ trợ Spintax)</h3>
+      <div class="field">
+        <label>Tiêu đề mẫu (hỗ trợ nhiều biến thể {a|b}, {stt}, {name} — mỗi tiêu đề xuất ra sẽ tự giới hạn ≤ 120 ký tự chuẩn Chiaki)</label>
+        <input type="text" id="ck_bulkTitle" maxlength="2000" placeholder="{Review|Trên tay} sản phẩm {name} #{stt}" />
+      </div>
+      <div class="field">
+        <label>Mô tả mẫu (tối đa 500 ký tự, hỗ trợ {a|b}, {stt}, {name}, #hashtag)</label>
+        <textarea id="ck_bulkDesc" rows="3" maxlength="3000" placeholder="{Mua ngay|Link sản phẩm} tại giỏ hàng nhé! #chiaki #review"></textarea>
+      </div>
+      <div class="field" style="display:flex; flex-wrap:wrap; gap:12px;">
+        <label style="display:flex; align-items:center; gap:4px; margin:0;">
+          <input type="checkbox" id="ck_shuffleHashtags" style="width:auto;" /> Đảo vị trí #hashtag
+        </label>
+        <label style="display:flex; align-items:center; gap:4px; margin:0;">
+          <input type="checkbox" id="ck_addEmoji" style="width:auto;" /> Chèn emoji nhẹ
+        </label>
+      </div>
+      <div class="actions" style="margin-bottom:12px;">
+        <button type="button" class="outline" onclick="ckApplyBulkToPending()">Áp dụng cho tất cả PENDING</button>
+      </div>
+
+      <hr style="margin:14px 0; border:none; border-top:1px solid #e5e7eb;" />
+      <div class="actions" style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button type="button" class="outline" id="ck_btnDryRun" onclick="ckRun(true)">Chạy thử 1 video (Dry Run)</button>
+        <button type="button" class="primary" id="ck_btnRealRun" onclick="ckRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
+        <button type="button" class="outline" onclick="ckStop()" style="color:#b91c1c; border-color:#fca5a5;">Dừng</button>
+      </div>
+      <div id="ck_statusMsg" style="margin-top:10px; font-size:13px; color:#374151;"></div>
+    </section>
+
+    <section class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">Hàng đợi Chiaki Video (<span id="ck_queueCount">0</span>)</h2>
+        <button type="button" class="primary" onclick="ckSaveQueueEdits()">Lưu thay đổi danh sách</button>
+      </div>
+      <div style="overflow:auto; max-height:680px;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>File Video</th>
+              <th>Tiêu đề (≤120)</th>
+              <th>Mô tả (≤500)</th>
+              <th>Từ khóa SP</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody id="ck_queueBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let chiakiFormInitialized = false;
+    let chiakiQueueCache = [];
+    let chiakiPollTimer = null;
+    let chiakiCountdownTimer = null;
+
+    function ckStopCountdown() {
+      if (chiakiCountdownTimer) {
+        clearInterval(chiakiCountdownTimer);
+        chiakiCountdownTimer = null;
+      }
+    }
+
+    function ckFormatMMSS(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const ss = String(totalSec % 60).padStart(2, '0');
+      return `${mm}:${ss}`;
+    }
+
+    function ckParseSpintax(text) {
+      let out = String(text || '');
+      let guard = 0;
+      while (/\{([^{}]+)\}/.test(out) && guard < 20) {
+        out = out.replace(/\{([^{}]+)\}/g, (_, opts) => {
+          const parts = opts.split('|');
+          return parts[Math.floor(Math.random() * parts.length)];
+        });
+        guard++;
+      }
+      return out;
+    }
+
+    function ckShuffleHashtagsFn(text) {
+      const tags = text.match(/#[^\s#]+/g);
+      if (!tags || tags.length < 2) return text;
+      const body = text.replace(/#[^\s#]+/g, '').replace(/\s{2,}/g, ' ').trim();
+      const shuffled = [...tags].sort(() => Math.random() - 0.5);
+      return (body ? body + ' ' : '') + shuffled.join(' ');
+    }
+
+    async function loadChiakiState() {
+      try {
+        const [cfgRes, qRes] = await Promise.all([
+          fetch('/api/chiaki/config').then(r => r.json()),
+          fetch('/api/chiaki/queue').then(r => r.json())
+        ]);
+        const cfg = cfgRes.config || {};
+        if (!chiakiFormInitialized) {
+          document.getElementById('ck_videoDir').value = cfg.videoDir || '';
+          document.getElementById('ck_productKeyword').value = cfg.productKeyword || '';
+          document.getElementById('ck_intervalMinutes').value = cfg.intervalMinutes || 15;
+          document.getElementById('ck_autoMinimizeWindow').checked = cfg.autoMinimizeWindow !== false;
+          document.getElementById('ck_bulkTitle').value = cfg.defaultTitle || '';
+          document.getElementById('ck_bulkDesc').value = cfg.defaultDescription || '';
+          chiakiFormInitialized = true;
+        }
+        chiakiQueueCache = qRes.queue || [];
+        renderChiakiQueue(chiakiQueueCache);
+
+        const running = Boolean(qRes.running);
+        const st = qRes.status || {};
+        const statusEl = document.getElementById('ck_statusMsg');
+        const badge = document.getElementById('workerBadge');
+
+        if (running) {
+          if (badge) {
+            badge.textContent = 'Trạng thái: Đang chạy: Chiaki Video';
+            badge.style.color = '#0f766e';
+          }
+          if (st.phase === 'WAITING' && st.nextRunAt) {
+            ckStopCountdown();
+            const updateCountdown = () => {
+              const remain = st.nextRunAt - Date.now();
+              statusEl.textContent = `Đang chờ giãn cách: còn ${ckFormatMMSS(remain)} nữa sẽ đăng video kế tiếp (${st.currentFile || ''})`;
+            };
+            updateCountdown();
+            chiakiCountdownTimer = setInterval(updateCountdown, 1000);
+          } else {
+            ckStopCountdown();
+            statusEl.textContent = `Đang xử lý (${st.currentFile || ''}): ${st.stepText || 'Đang chạy Chiaki Worker...'}`;
+          }
+        } else {
+          ckStopCountdown();
+          if (badge && badge.textContent.includes('Chiaki Video')) {
+            badge.textContent = 'Trạng thái: Rảnh';
+            badge.style.color = 'var(--muted)';
+          }
+          if (qRes.lastError) {
+            statusEl.textContent = 'Lỗi gần nhất: ' + qRes.lastError;
+          } else if (qRes.lastResult) {
+            statusEl.textContent = 'Hoàn tất: ' + JSON.stringify(qRes.lastResult);
+          } else {
+            statusEl.textContent = 'Trạng thái: Sẵn sàng';
+          }
+        }
+
+        if (!chiakiPollTimer) {
+          chiakiPollTimer = setInterval(() => {
+            if (document.getElementById('tab-chiaki').style.display !== 'none') {
+              loadChiakiState();
+            }
+          }, 4000);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function ckStatusBadge(status) {
+      const s = String(status || '').toUpperCase();
+      let bg = '#f3f4f6', color = '#374151', border = '#d1d5db';
+      if (s === 'SUCCESS') {
+        bg = '#dcfce7'; color = '#166534'; border = '#86efac';
+      } else if (s === 'PENDING') {
+        bg = '#fef9c3'; color = '#854d0e'; border = '#fde047';
+      } else if (s === 'FAILED') {
+        bg = '#fee2e2'; color = '#991b1b'; border = '#fca5a5';
+      } else if (s === 'RUNNING') {
+        bg = '#dbeafe'; color = '#1e40af'; border = '#93c5fd';
+      }
+      return `<span style="display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:700; background:${bg}; color:${color}; border:1px solid ${border};">${s}</span>`;
+    }
+
+    function renderChiakiQueue(queue) {
+      document.getElementById('ck_queueCount').textContent = queue.length;
+      const tbody = document.getElementById('ck_queueBody');
+      tbody.innerHTML = queue.map((item, idx) => `
+        <tr data-id="${item.id}">
+          <td>${idx + 1}</td>
+          <td style="max-width:160px; word-break:break-all; font-size:12px;">${item.fileName || ''}</td>
+          <td><input type="text" class="ck-row-title" maxlength="120" value="${(item.title || '').replace(/"/g, '&quot;')}" style="width:180px;" /></td>
+          <td><textarea class="ck-row-desc" rows="2" maxlength="500" style="width:220px;">${(item.description || '')}</textarea></td>
+          <td><input type="text" class="ck-row-kw" value="${(item.productKeyword || '').replace(/"/g, '&quot;')}" style="width:130px;" /></td>
+          <td style="font-size:12px;">
+            ${ckStatusBadge(item.status)}
+            ${item.errorMessage ? `<div style="color:#b91c1c; max-width:180px; word-break:break-word; margin-top:4px;">${item.errorMessage}</div>` : ''}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function ckPickFolder() {
+      const res = await fetch('/api/pick-folder', { method: 'POST' }).then(r => r.json());
+      if (res && res.path) {
+        document.getElementById('ck_videoDir').value = res.path;
+      }
+    }
+
+    async function ckSaveAndScan() {
+      const payload = {
+        videoDir: document.getElementById('ck_videoDir').value.trim(),
+        productKeyword: document.getElementById('ck_productKeyword').value.trim(),
+        intervalMinutes: Number(document.getElementById('ck_intervalMinutes').value || 15),
+        autoMinimizeWindow: document.getElementById('ck_autoMinimizeWindow').checked,
+        defaultTitle: document.getElementById('ck_bulkTitle').value,
+        defaultDescription: document.getElementById('ck_bulkDesc').value
+      };
+      await fetch('/api/chiaki/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const res = await fetch('/api/chiaki/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoDir: payload.videoDir }) }).then(r => r.json());
+      if (res.error) return alert('Lỗi: ' + res.error);
+      chiakiQueueCache = res.queue || [];
+      renderChiakiQueue(chiakiQueueCache);
+      alert('Đã quét được ' + chiakiQueueCache.length + ' video.');
+    }
+
+    async function ckReschedule() {
+      const intervalMinutes = Number(document.getElementById('ck_intervalMinutes').value || 15);
+      const res = await fetch('/api/chiaki/reschedule', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intervalMinutes }) }).then(r => r.json());
+      chiakiQueueCache = res.queue || [];
+      renderChiakiQueue(chiakiQueueCache);
+    }
+
+    async function ckApplyBulkToPending() {
+      const tplTitle = document.getElementById('ck_bulkTitle').value;
+      const tplDesc = document.getElementById('ck_bulkDesc').value;
+      const shuffleTags = document.getElementById('ck_shuffleHashtags').checked;
+      const addEmoji = document.getElementById('ck_addEmoji').checked;
+      const emojis = ['✨', '🔥', '💖', '👍', '🛍️', '🌟'];
+      const kw = document.getElementById('ck_productKeyword').value.trim();
+
+      const updated = chiakiQueueCache.map((item, idx) => {
+        if (item.status !== 'PENDING') return item;
+        const baseName = (item.fileName || '').replace(/\.[^/.]+$/, '');
+        let t = tplTitle ? tplTitle.replace(/\{stt\}/g, String(idx + 1)).replace(/\{name\}/g, baseName) : item.title;
+        let d = tplDesc ? tplDesc.replace(/\{stt\}/g, String(idx + 1)).replace(/\{name\}/g, baseName) : item.description;
+        t = ckParseSpintax(t);
+        d = ckParseSpintax(d);
+        if (shuffleTags) d = ckShuffleHashtagsFn(d);
+        if (addEmoji) {
+          const em = emojis[Math.floor(Math.random() * emojis.length)];
+          t = `${em} ${t}`.trim();
+        }
+        return {
+          ...item,
+          title: t.slice(0, 120),
+          description: d.slice(0, 500),
+          productKeyword: kw || item.productKeyword
+        };
+      });
+
+      const res = await fetch('/api/chiaki/update-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: updated })
+      }).then(r => r.json());
+      chiakiQueueCache = res.queue || [];
+      renderChiakiQueue(chiakiQueueCache);
+    }
+
+    async function ckSaveQueueEdits() {
+      const rows = [...document.querySelectorAll('#ck_queueBody tr')];
+      const items = rows.map(tr => ({
+        id: tr.getAttribute('data-id'),
+        title: tr.querySelector('.ck-row-title').value.slice(0, 120),
+        description: tr.querySelector('.ck-row-desc').value.slice(0, 500),
+        productKeyword: tr.querySelector('.ck-row-kw').value.trim()
+      }));
+      const res = await fetch('/api/chiaki/update-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items })
+      }).then(r => r.json());
+      chiakiQueueCache = res.queue || [];
+      renderChiakiQueue(chiakiQueueCache);
+      alert('Đã lưu danh sách Chiaki Video.');
+    }
+
+    async function ckOpenLogin() {
+      await fetch('/api/chiaki/open-login', { method: 'POST' });
+      alert('Đã mở Google Chrome thật tới trang đăng nhập Chiaki. Hãy đăng nhập xong rồi quay lại chạy.');
+    }
+
+    async function ckResetStatus() {
+      const res = await fetch('/api/chiaki/reset-status', { method: 'POST' }).then(r => r.json());
+      await loadChiakiState();
+      alert('Đã reset ' + (res.resetCount || 0) + ' video về PENDING.');
+    }
+
+    async function ckRun(dryRun) {
+      const res = await fetch('/api/chiaki/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun })
+      }).then(r => r.json());
+      if (res.error) return alert(res.error);
+      loadChiakiState();
+    }
+
+    async function ckStop() {
+      await fetch('/api/chiaki/stop', { method: 'POST' });
+      loadChiakiState();
+    }
   </script>
 </body>
 </html>
