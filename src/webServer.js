@@ -40,7 +40,7 @@ const {
   resetFailedFacebookToPending,
   bulkUpdateFacebookAffiliate
 } = require('./facebookQueueManager');
-const { runFacebookQueue } = require('./facebookWorker');
+const { runFacebookQueue, requestStopFacebook } = require('./facebookWorker');
 const {
   resolveIgMediaDir,
   loadInstagramConfig,
@@ -51,7 +51,7 @@ const {
   reschedulePendingInstagramJobs,
   resetFailedInstagramToPending
 } = require('./instagramQueueManager');
-const { runInstagramQueue } = require('./instagramWorker');
+const { runInstagramQueue, requestStopInstagram } = require('./instagramWorker');
 const {
   resolveYtMediaDir,
   loadYoutubeConfig,
@@ -87,16 +87,20 @@ const {
   resetFailedToPending: resetChiakiFailedToPending
 } = require('./chiakiQueueManager');
 const {
-  openChiakiLoginChrome,
+  CHIAKI_PROFILE_DIR,
   runChiakiQueue,
   getChiakiStatus
 } = require('./chiakiWorker');
 
 let chiakiRunning = false;
+let chiakiStartedAt = null;
 let chiakiStopRequested = false;
 let chiakiLastResult = null;
 let chiakiLastError = null;
 let threadsReloginContext = null;
+let fbReloginContext = null;
+let igReloginContext = null;
+let chiakiReloginContext = null;
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -156,13 +160,37 @@ async function handleRequest(req, res) {
       return;
     }
 
+function getRunningChannelsList() {
+  const labels = {
+    shopee: 'Shopee Video',
+    threads: 'Threads',
+    facebook: 'Facebook Reels',
+    instagram: 'Instagram',
+    youtube: 'YouTube Shorts',
+    threadsComment: 'Threads Auto-Comment'
+  };
+  const list = [];
+  for (const [key, label] of Object.entries(labels)) {
+    const st = channelStates[key];
+    if (st && st.running) {
+      const ts = typeof st.startedAt === 'number' ? st.startedAt : (st.startedAt ? new Date(st.startedAt).getTime() : 0);
+      list.push({ key, label, startedAt: Number.isNaN(ts) ? 0 : ts });
+    }
+  }
+  if (chiakiRunning) {
+    list.push({ key: 'chiaki', label: 'Chiaki Video', startedAt: chiakiStartedAt || 0 });
+  }
+  list.sort((a, b) => a.startedAt - b.startedAt);
+  return list;
+}
+
     if (req.method === 'GET' && urlPath === '/api/state') {
       const [campaign, queue, screenshots] = await Promise.all([
         loadCampaignConfig(),
         readQueue(),
         listRecentScreenshots()
       ]);
-      sendJson(res, 200, { campaign, queue, workerState: channelStates.shopee, shopeeRunning: channelStates.shopee.running, channelStates, screenshots });
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.shopee, shopeeRunning: channelStates.shopee.running, channelStates, runningChannels: getRunningChannelsList(), screenshots });
       return;
     }
 
@@ -574,6 +602,77 @@ async function handleRequest(req, res) {
       return;
     }
 
+    if (req.method === 'POST' && urlPath === '/api/facebook/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopFacebook(force);
+      if (force) {
+        channelStates.facebook.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.facebook.running,
+        message: force
+          ? 'Đã bắt buộc dừng Facebook Reels Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Facebook Reels Worker (chờ hoàn tất bước hiện tại).'
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/facebook/relogin') {
+      if (channelStates.facebook.running) {
+        sendJson(res, 409, { error: 'Facebook Reels Worker đang chạy. Vui lòng dừng worker trước khi đăng nhập lại.' });
+        return;
+      }
+      if (fbReloginContext) {
+        try {
+          const p = fbReloginContext.pages()[0];
+          if (p) await p.bringToFront();
+          sendJson(res, 200, {
+            ok: true,
+            alreadyOpen: true,
+            message: 'Cửa sổ đăng nhập Facebook Reels đang mở sẵn. Hãy đăng nhập xong rồi đóng cửa sổ đó.'
+          });
+          return;
+        } catch (_) {
+          fbReloginContext = null;
+        }
+      }
+      const cfg = await loadFacebookConfig().catch(() => ({}));
+      const profilePath = path.join(ROOT_DIR, 'chrome_profile_facebook');
+      fsSync.mkdirSync(profilePath, { recursive: true });
+      const targetUrl = (cfg.facebookUrl || 'https://www.facebook.com/post/create').trim();
+      try {
+        const ctx = await chromium.launchPersistentContext(profilePath, {
+          channel: 'chrome',
+          headless: false,
+          viewport: null
+        });
+        fbReloginContext = ctx;
+        ctx.on('close', () => {
+          fbReloginContext = null;
+          console.log('[facebook:relogin] Da dong phien dang nhap lai Facebook Reels.');
+        });
+        const page = ctx.pages()[0] || (await ctx.newPage());
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
+          console.error('[facebook:relogin] goto loi:', e.message);
+        });
+        sendJson(res, 200, {
+          ok: true,
+          profilePath,
+          url: targetUrl,
+          message: 'Đã mở cửa sổ Chrome riêng (profile Facebook Reels). Hãy đăng nhập xong, đóng hoàn toàn cửa sổ đó rồi bấm chạy lại.'
+        });
+      } catch (err) {
+        fbReloginContext = null;
+        sendJson(res, 500, {
+          error: 'Không mở được trình duyệt đăng nhập Facebook Reels: ' + err.message
+        });
+      }
+      return;
+    }
+
     if (req.method === 'GET' && urlPath === '/api/facebook/state') {
       const [campaign, queue, screenshots] = await Promise.all([
         loadFacebookConfig(),
@@ -679,6 +778,77 @@ async function handleRequest(req, res) {
           ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
           : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
       });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopInstagram(force);
+      if (force) {
+        channelStates.instagram.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.instagram.running,
+        message: force
+          ? 'Đã bắt buộc dừng Instagram Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Instagram Worker (chờ hoàn tất bước hiện tại).'
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/instagram/relogin') {
+      if (channelStates.instagram.running) {
+        sendJson(res, 409, { error: 'Instagram Worker đang chạy. Vui lòng dừng worker trước khi đăng nhập lại.' });
+        return;
+      }
+      if (igReloginContext) {
+        try {
+          const p = igReloginContext.pages()[0];
+          if (p) await p.bringToFront();
+          sendJson(res, 200, {
+            ok: true,
+            alreadyOpen: true,
+            message: 'Cửa sổ đăng nhập Instagram đang mở sẵn. Hãy đăng nhập xong rồi đóng cửa sổ đó.'
+          });
+          return;
+        } catch (_) {
+          igReloginContext = null;
+        }
+      }
+      const cfg = await loadInstagramConfig().catch(() => ({}));
+      const profilePath = path.join(ROOT_DIR, 'chrome_profile_instagram');
+      fsSync.mkdirSync(profilePath, { recursive: true });
+      const targetUrl = (cfg.instagramUrl || 'https://www.instagram.com/').trim();
+      try {
+        const ctx = await chromium.launchPersistentContext(profilePath, {
+          channel: 'chrome',
+          headless: false,
+          viewport: null
+        });
+        igReloginContext = ctx;
+        ctx.on('close', () => {
+          igReloginContext = null;
+          console.log('[instagram:relogin] Da dong phien dang nhap lai Instagram.');
+        });
+        const page = ctx.pages()[0] || (await ctx.newPage());
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
+          console.error('[instagram:relogin] goto loi:', e.message);
+        });
+        sendJson(res, 200, {
+          ok: true,
+          profilePath,
+          url: targetUrl,
+          message: 'Đã mở cửa sổ Chrome riêng (profile Instagram). Hãy đăng nhập xong, đóng hoàn toàn cửa sổ đó rồi bấm chạy lại.'
+        });
+      } catch (err) {
+        igReloginContext = null;
+        sendJson(res, 500, {
+          error: 'Không mở được trình duyệt đăng nhập Instagram: ' + err.message
+        });
+      }
       return;
     }
 
@@ -1093,13 +1263,14 @@ async function handleRequest(req, res) {
       const body = await readJsonBody(req);
       const dryRun = Boolean(body && body.dryRun);
       chiakiRunning = true;
+      chiakiStartedAt = Date.now();
       chiakiStopRequested = false;
       chiakiLastError = null;
       chiakiLastResult = null;
       runChiakiQueue({ dryRun, shouldStop: () => chiakiStopRequested })
         .then((result) => { chiakiLastResult = result; })
         .catch((err) => { chiakiLastError = err.message || String(err); })
-        .finally(() => { chiakiRunning = false; });
+        .finally(() => { chiakiRunning = false; chiakiStartedAt = null; });
       sendJson(res, 200, { ok: true, started: true, dryRun });
       return;
     }
@@ -1111,8 +1282,54 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && urlPath === '/api/chiaki/open-login') {
-      const info = openChiakiLoginChrome();
-      sendJson(res, 200, { ok: true, ...info });
+      if (chiakiRunning) {
+        sendJson(res, 409, { error: 'Chiaki Video Worker đang chạy. Vui lòng dừng worker trước khi đăng nhập lại.' });
+        return;
+      }
+      if (chiakiReloginContext) {
+        try {
+          const p = chiakiReloginContext.pages()[0];
+          if (p) await p.bringToFront();
+          sendJson(res, 200, {
+            ok: true,
+            alreadyOpen: true,
+            message: 'Cửa sổ đăng nhập Chiaki Video đang mở sẵn. Hãy đăng nhập xong rồi đóng cửa sổ đó.'
+          });
+          return;
+        } catch (_) {
+          chiakiReloginContext = null;
+        }
+      }
+      const profilePath = CHIAKI_PROFILE_DIR;
+      fsSync.mkdirSync(profilePath, { recursive: true });
+      const targetUrl = 'https://seller.chiaki.vn/login';
+      try {
+        const ctx = await chromium.launchPersistentContext(profilePath, {
+          channel: 'chrome',
+          headless: false,
+          viewport: null
+        });
+        chiakiReloginContext = ctx;
+        ctx.on('close', () => {
+          chiakiReloginContext = null;
+          console.log('[chiaki:relogin] Da dong phien dang nhap lai Chiaki Video.');
+        });
+        const page = ctx.pages()[0] || (await ctx.newPage());
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
+          console.error('[chiaki:relogin] goto loi:', e.message);
+        });
+        sendJson(res, 200, {
+          ok: true,
+          profilePath,
+          url: targetUrl,
+          message: 'Đã mở cửa sổ Chrome riêng (profile Chiaki Video). Hãy đăng nhập xong, đóng hoàn toàn cửa sổ đó rồi bấm chạy lại.'
+        });
+      } catch (err) {
+        chiakiReloginContext = null;
+        sendJson(res, 500, {
+          error: 'Không mở được trình duyệt đăng nhập Chiaki Video: ' + err.message
+        });
+      }
       return;
     }
 

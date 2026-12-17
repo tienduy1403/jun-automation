@@ -465,7 +465,10 @@
       <div class="row-actions">
         <button type="button" class="warn" id="fb_btnDryRun" onclick="triggerFbRun(true)">Chạy thử 1 video (Dry Run)</button>
         <button type="button" class="success" id="fb_btnRealRun" onclick="triggerFbRun(false)">Bắt đầu chạy thật Facebook</button>
+        <button type="button" class="outline" id="fb_btnStop" onclick="stopFbWorker(false)">Dừng</button>
+        <button type="button" class="outline" id="fb_btnForceStop" style="border-color:#dc2626;color:#dc2626;" onclick="stopFbWorker(true)">Bắt buộc dừng</button>
         <button type="button" class="outline" onclick="loadFbState()">Làm mới trạng thái</button>
+        <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openFbLogin()">Đăng nhập lại</button>
       </div>
     </section>
   </div>
@@ -549,7 +552,10 @@
       <div class="row-actions">
         <button type="button" class="warn" id="ig_btnDryRun" onclick="triggerIgRun(true)">Chạy thử 1 bài (Dry Run)</button>
         <button type="button" class="success" id="ig_btnRealRun" onclick="triggerIgRun(false)">Bắt đầu chạy thật Instagram</button>
+        <button type="button" class="outline" id="ig_btnStop" onclick="stopIgWorker(false)">Dừng</button>
+        <button type="button" class="outline" id="ig_btnForceStop" style="border-color:#dc2626;color:#dc2626;" onclick="stopIgWorker(true)">Bắt buộc dừng</button>
         <button type="button" class="outline" onclick="loadIgState()">Làm mới trạng thái</button>
+        <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openIgLogin()">Đăng nhập lại</button>
       </div>
     </section>
   </div>
@@ -765,6 +771,7 @@
         <button type="button" class="outline" style="color:var(--danger);border-color:var(--danger);" onclick="stopTcRun()">Dừng khẩn cấp</button>
         <button type="button" class="outline" onclick="loadTcState()">Làm mới</button>
       </div>
+      <div id="tc_errorBox" style="display:none;margin-top:8px;padding:8px 12px;border-radius:6px;background:#fee2e2;color:#991b1b;font-size:13px;"></div>
       <div class="row-actions" style="margin-top:12px;">
         <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
       </div>
@@ -931,17 +938,15 @@
 
     function renderWorkerState() {
       const ws = state.workerState || {};
-      const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('btnDryRun');
       const btnReal = document.getElementById('btnRealRun');
+      if (Array.isArray(state.runningChannels)) {
+        renderGlobalHeaderBadge(state.runningChannels);
+      }
       if (ws.running) {
-        badge.textContent = `Trạng thái: ĐANG CHẠY (${ws.mode})`;
-        badge.style.color = 'var(--warn)';
         btnDry.disabled = true;
         btnReal.disabled = true;
       } else {
-        badge.textContent = 'Trạng thái: Rảnh';
-        badge.style.color = 'var(--success)';
         btnDry.disabled = false;
         btnReal.disabled = false;
       }
@@ -1245,7 +1250,43 @@
       }
     }
 
+    function renderGlobalHeaderBadge(runningChannels) {
+      const badge = document.getElementById('workerBadge');
+      if (!badge) return;
+      const list = Array.isArray(runningChannels) ? runningChannels : [];
+      if (list.length === 0) {
+        badge.textContent = 'Trạng thái: Rảnh';
+        badge.style.color = 'var(--muted)';
+        badge.style.textAlign = 'right';
+        badge.style.lineHeight = '1.4';
+        return;
+      }
+      badge.style.color = '#0f766e';
+      badge.style.textAlign = 'right';
+      badge.style.lineHeight = '1.4';
+      badge.innerHTML = '<div>Trạng thái: Đang chạy:</div>' +
+        list.map((ch) => `<div>• ${ch.label}</div>`).join('');
+    }
+
+    async function refreshGlobalHeaderBadge() {
+      try {
+        const res = await fetch('/api/state');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.runningChannels)) {
+          renderGlobalHeaderBadge(data.runningChannels);
+        }
+      } catch (_) {}
+    }
+
+    if (!window._globalHeaderBadgeTimer) {
+      window._globalHeaderBadgeTimer = setInterval(refreshGlobalHeaderBadge, 4000);
+    }
+
     function switchTab(tab) {
+      try {
+        localStorage.setItem('jun_dashboard_active_tab', tab);
+      } catch (_) {}
       document.getElementById('tab-shopee').style.display = tab === 'shopee' ? 'grid' : 'none';
       document.getElementById('tab-threads').style.display = tab === 'threads' ? 'grid' : 'none';
       document.getElementById('tab-facebook').style.display = tab === 'facebook' ? 'grid' : 'none';
@@ -1268,6 +1309,17 @@
       if (tab === 'chiaki') loadChiakiState();
     }
 
+    (function restoreSavedTab() {
+      const validTabs = ['shopee', 'threads', 'facebook', 'instagram', 'youtube', 'threads-comment', 'chiaki'];
+      let savedTab = '';
+      try {
+        savedTab = localStorage.getItem('jun_dashboard_active_tab') || '';
+      } catch (_) {}
+      if (savedTab && validTabs.includes(savedTab) && document.getElementById('tab-' + savedTab)) {
+        switchTab(savedTab);
+      }
+    })();
+
     let tState = { campaign: {}, queue: [], threadsRunning: false };
     let threadsPollTimer = null;
 
@@ -1277,20 +1329,16 @@
 
     function renderThreadsWorkerState() {
       const running = Boolean(tState.threadsBusy || tState.threadsRunning);
-      const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('t_btnDryRun');
       const btnReal = document.getElementById('t_btnRealRun');
+      refreshGlobalHeaderBadge();
       if (running) {
-        badge.textContent = 'Trạng thái: Đang chạy Threads...';
-        badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
         if (!threadsPollTimer) {
           threadsPollTimer = setInterval(() => loadThreadsState({ preserveForm: true }), 3000);
         }
       } else {
-        badge.textContent = 'Trạng thái: Rảnh';
-        badge.style.color = 'var(--success)';
         if (btnDry) btnDry.disabled = false;
         if (btnReal) btnReal.disabled = false;
         if (threadsPollTimer) {
@@ -1527,21 +1575,47 @@
 
     function renderFbWorkerState() {
       const running = Boolean(fbState.fbRunning);
-      const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('fb_btnDryRun');
       const btnReal = document.getElementById('fb_btnRealRun');
+      refreshGlobalHeaderBadge();
       if (running) {
-        badge.textContent = 'Trạng thái: Đang chạy Facebook...';
-        badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
         if (!fbPollTimer) fbPollTimer = setInterval(() => loadFbState({ preserveForm: true }), 3000);
       } else {
-        badge.textContent = 'Trạng thái: Rảnh';
-        badge.style.color = 'var(--success)';
         if (btnDry) btnDry.disabled = false;
         if (btnReal) btnReal.disabled = false;
         if (fbPollTimer) { clearInterval(fbPollTimer); fbPollTimer = null; }
+      }
+    }
+
+    async function stopFbWorker(force) {
+      if (force && !confirm('Bắt buộc dừng sẽ đóng ngay trình duyệt Facebook Reels đang chạy và giải phóng trạng thái. Tiếp tục?')) {
+        return;
+      }
+      try {
+        const res = await fetch('/api/facebook/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force: Boolean(force) })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể dừng Facebook Reels Worker');
+        await loadFbState();
+        alert(data.message || 'Đã gửi lệnh dừng.');
+      } catch (err) {
+        alert('Lỗi khi dừng Facebook Reels Worker: ' + err.message);
+      }
+    }
+
+    async function openFbLogin() {
+      try {
+        const res = await fetch('/api/facebook/relogin', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể mở cửa sổ đăng nhập Facebook Reels');
+        alert(data.message || 'Đã mở cửa sổ Google Chrome để đăng nhập Facebook Reels.');
+      } catch (err) {
+        alert('Lỗi mở đăng nhập Facebook Reels: ' + err.message);
       }
     }
 
@@ -1725,21 +1799,47 @@
 
     function renderIgWorkerState() {
       const running = Boolean(igState.igRunning);
-      const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('ig_btnDryRun');
       const btnReal = document.getElementById('ig_btnRealRun');
+      refreshGlobalHeaderBadge();
       if (running) {
-        badge.textContent = 'Trạng thái: Đang chạy Instagram...';
-        badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
         if (!igPollTimer) igPollTimer = setInterval(() => loadIgState({ preserveForm: true }), 3000);
       } else {
-        badge.textContent = 'Trạng thái: Rảnh';
-        badge.style.color = 'var(--success)';
         if (btnDry) btnDry.disabled = false;
         if (btnReal) btnReal.disabled = false;
         if (igPollTimer) { clearInterval(igPollTimer); igPollTimer = null; }
+      }
+    }
+
+    async function stopIgWorker(force) {
+      if (force && !confirm('Bắt buộc dừng sẽ đóng ngay trình duyệt Instagram đang chạy và giải phóng trạng thái. Tiếp tục?')) {
+        return;
+      }
+      try {
+        const res = await fetch('/api/instagram/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force: Boolean(force) })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể dừng Instagram Worker');
+        await loadIgState();
+        alert(data.message || 'Đã gửi lệnh dừng.');
+      } catch (err) {
+        alert('Lỗi khi dừng Instagram Worker: ' + err.message);
+      }
+    }
+
+    async function openIgLogin() {
+      try {
+        const res = await fetch('/api/instagram/relogin', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể mở cửa sổ đăng nhập Instagram');
+        alert(data.message || 'Đã mở cửa sổ Google Chrome để đăng nhập Instagram.');
+      } catch (err) {
+        alert('Lỗi mở đăng nhập Instagram: ' + err.message);
       }
     }
 
@@ -1885,18 +1985,14 @@
 
     function renderYtWorkerState() {
       const running = Boolean(ytState.youtubeRunning);
-      const badge = document.getElementById('workerBadge');
       const btnDry = document.getElementById('yt_btnDryRun');
       const btnReal = document.getElementById('yt_btnRealRun');
+      refreshGlobalHeaderBadge();
       if (running) {
-        badge.textContent = 'Trạng thái: Đang chạy YouTube...';
-        badge.style.color = 'var(--warn)';
         if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
         if (!ytPollTimer) ytPollTimer = setInterval(() => loadYtState({ preserveForm: true }), 3000);
       } else {
-        badge.textContent = 'Trạng thái: Rảnh';
-        badge.style.color = 'var(--success)';
         if (btnDry) btnDry.disabled = false;
         if (btnReal) btnReal.disabled = false;
         if (ytPollTimer) { clearInterval(ytPollTimer); ytPollTimer = null; }
@@ -2219,8 +2315,30 @@
 
     async function loadTcState(options = {}) {
       const preserveForm = Boolean(options && options.preserveForm);
-      const res = await fetch('/api/threads-comment/status');
-      tcState = await res.json();
+      const errBox = document.getElementById('tc_errorBox');
+      try {
+        const res = await fetch('/api/threads-comment/status');
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} ${res.statusText}`);
+        }
+        tcState = await res.json();
+        const lastErr = tcState.workerState && tcState.workerState.lastError ? tcState.workerState.lastError : '';
+        if (errBox) {
+          if (lastErr) {
+            errBox.textContent = 'Lỗi gần nhất: ' + lastErr;
+            errBox.style.display = 'block';
+          } else {
+            errBox.textContent = '';
+            errBox.style.display = 'none';
+          }
+        }
+      } catch (err) {
+        if (errBox) {
+          errBox.textContent = 'Lỗi tải trạng thái Threads Auto-Comment: ' + err.message;
+          errBox.style.display = 'block';
+        }
+        return;
+      }
       const c = tcState.config || {};
       if (!preserveForm) {
         document.getElementById('tc_keywords').value = (c.keywords || []).join('\n');
@@ -2473,6 +2591,7 @@
   <script>
     let chiakiFormInitialized = false;
     let chiakiQueueCache = [];
+    let chiakiQueueDirty = false;
     let chiakiPollTimer = null;
     let chiakiCountdownTimer = null;
 
@@ -2528,18 +2647,17 @@
           chiakiFormInitialized = true;
         }
         chiakiQueueCache = qRes.queue || [];
-        renderChiakiQueue(chiakiQueueCache);
+        const isEditingQueue = Boolean(document.activeElement && document.activeElement.closest('#ck_queueBody'));
+        if (!chiakiQueueDirty && !isEditingQueue) {
+          renderChiakiQueue(chiakiQueueCache);
+        }
 
         const running = Boolean(qRes.running);
         const st = qRes.status || {};
         const statusEl = document.getElementById('ck_statusMsg');
-        const badge = document.getElementById('workerBadge');
+        refreshGlobalHeaderBadge();
 
         if (running) {
-          if (badge) {
-            badge.textContent = 'Trạng thái: Đang chạy: Chiaki Video';
-            badge.style.color = '#0f766e';
-          }
           if (st.phase === 'WAITING' && st.nextRunAt) {
             ckStopCountdown();
             const updateCountdown = () => {
@@ -2554,10 +2672,6 @@
           }
         } else {
           ckStopCountdown();
-          if (badge && badge.textContent.includes('Chiaki Video')) {
-            badge.textContent = 'Trạng thái: Rảnh';
-            badge.style.color = 'var(--muted)';
-          }
           if (qRes.lastError) {
             statusEl.textContent = 'Lỗi gần nhất: ' + qRes.lastError;
           } else if (qRes.lastResult) {
@@ -2597,6 +2711,7 @@
     function renderChiakiQueue(queue) {
       document.getElementById('ck_queueCount').textContent = queue.length;
       const tbody = document.getElementById('ck_queueBody');
+      tbody.oninput = () => { chiakiQueueDirty = true; };
       tbody.innerHTML = queue.map((item, idx) => `
         <tr data-id="${item.id}">
           <td>${idx + 1}</td>
@@ -2688,11 +2803,16 @@
         description: tr.querySelector('.ck-row-desc').value.slice(0, 500),
         productKeyword: tr.querySelector('.ck-row-kw').value.trim()
       }));
-      const res = await fetch('/api/chiaki/update-queue', {
+      const resp = await fetch('/api/chiaki/update-queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ items })
-      }).then(r => r.json());
+      });
+      const res = await resp.json().catch(() => ({}));
+      if (!resp.ok || res.error) {
+        return alert('Lỗi lưu danh sách Chiaki: ' + (res.error || resp.statusText));
+      }
+      chiakiQueueDirty = false;
       chiakiQueueCache = res.queue || [];
       renderChiakiQueue(chiakiQueueCache);
       alert('Đã lưu danh sách Chiaki Video.');

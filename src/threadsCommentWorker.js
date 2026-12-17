@@ -457,6 +457,21 @@ async function typeCommentWithMentions(page, dialog, commentText) {
   }
 }
 
+async function isThreadsLoggedOut(page) {
+  const curUrl = page.url() || '';
+  if (curUrl.includes('/login')) return true;
+  const loginSignals = [
+    page.getByRole('button', { name: 'Đăng nhập', exact: true }).first(),
+    page.getByRole('button', { name: 'Log in', exact: true }).first(),
+    page.getByText('Tiếp tục bằng Instagram', { exact: false }).first(),
+    page.getByText('Continue with Instagram', { exact: false }).first()
+  ];
+  for (const sig of loginSignals) {
+    if (await sig.isVisible().catch(() => false)) return true;
+  }
+  return false;
+}
+
 async function openReplyComposer(page) {
   const dialog = page.locator('[role="dialog"]').last();
   const textboxInDialog = dialog.locator('[role="textbox"], [contenteditable="true"]').last();
@@ -489,17 +504,27 @@ async function openReplyComposer(page) {
     }
   }
 
-  // Chien luoc C: Fallback nut Tra loi / Reply cua bai viet
+  // Chien luoc C: Fallback nut Tra loi / Reply cua bai viet (ho tro ca svg aria-label ben trong)
   const replyBtn = page
-    .locator('[role="button"][aria-label="Trả lời"], [role="button"][aria-label="Reply"]')
+    .locator(
+      '[role="button"][aria-label="Trả lời"], [role="button"][aria-label="Reply"], [role="button"]:has(svg[aria-label="Trả lời"]), [role="button"]:has(svg[aria-label="Reply"])'
+    )
     .first();
-  await replyBtn.waitFor({ state: 'visible', timeout: 8000 });
+  await replyBtn.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {
+    throw new Error(
+      `THREADS_COMMENT_UI_SELECTOR_CHANGED [step=reply_button] url=${page.url()} | selector=[role="button"] Trả lời/Reply`
+    );
+  });
   await replyBtn.click();
   await new Promise((r) => setTimeout(r, 800));
   if (await textboxInDialog.isVisible().catch(() => false)) {
     return dialog;
   }
-  await anyTextbox.waitFor({ state: 'visible', timeout: 8000 });
+  await anyTextbox.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {
+    throw new Error(
+      `THREADS_COMMENT_UI_SELECTOR_CHANGED [step=comment_input] url=${page.url()} | selector=[role="textbox"], [contenteditable="true"]`
+    );
+  });
   return page.locator('body');
 }
 
@@ -527,7 +552,11 @@ async function commentOnPost(context, post, templateObj, dryRun) {
 
     if (hasMedia) {
       const fileInput = dialog.locator('input[type="file"]').first();
-      await fileInput.waitFor({ state: 'attached', timeout: 10000 });
+      await fileInput.waitFor({ state: 'attached', timeout: 10000 }).catch(() => {
+        throw new Error(
+          `THREADS_COMMENT_UI_SELECTOR_CHANGED [step=media_input] url=${page.url()} | selector=input[type="file"]`
+        );
+      });
       await fileInput.setInputFiles(validMediaPaths);
       await dialog.locator('img, video').first().waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
       await new Promise((r) => setTimeout(r, 2500 + validMediaPaths.length * 1000));
@@ -545,7 +574,11 @@ async function commentOnPost(context, post, templateObj, dryRun) {
       .locator('[role="button"]')
       .filter({ hasText: /^(Đăng|Post)$/i })
       .last();
-    await postBtn.waitFor({ state: 'visible', timeout: 8000 });
+    await postBtn.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {
+      throw new Error(
+        `THREADS_COMMENT_UI_SELECTOR_CHANGED [step=submit_button] url=${page.url()} | selector=[role="button"] Đăng/Post`
+      );
+    });
     await postBtn.click();
     await new Promise((r) => setTimeout(r, 2500));
     return { dryRun: false };
@@ -595,8 +628,25 @@ async function callGeminiModel(modelName, apiKey, promptText) {
   }
 }
 
-async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMinScore = 7) {
+const DEFAULT_GEMINI_MODELS_FALLBACK = [
+  'gemini-2.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash-lite',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-flash-latest',
+  'gemini-2.5-pro'
+];
+
+const modelCooldownUntil = new Map();
+const disabledModelsInSession = new Set();
+
+async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMinScore = 7, customModelsFallback = null) {
   const minScore = Math.min(10, Math.max(1, Number(aiMinScore) || 7));
+  const modelsChain = Array.isArray(customModelsFallback) && customModelsFallback.length > 0
+    ? customModelsFallback
+    : DEFAULT_GEMINI_MODELS_FALLBACK;
+
   const itemsForAi = batch.map((p, idx) => ({
     id: `post_${idx + 1}`,
     author: p.authorUsername,
@@ -612,15 +662,34 @@ async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMi
     JSON.stringify(itemsForAi)
   ].join('\n\n');
 
-  let results;
-  try {
-    results = await callGeminiModel('gemini-3-flash-preview', apiKey, promptText);
-  } catch (err) {
-    if (err.status === 404 || err.status === 503) {
-      results = await callGeminiModel('gemini-flash-latest', apiKey, promptText);
-    } else {
-      throw err;
+  let results = null;
+  let lastErr = null;
+  const now = Date.now();
+
+  for (const modelName of modelsChain) {
+    if (disabledModelsInSession.has(modelName)) continue;
+    const coolUntil = modelCooldownUntil.get(modelName) || 0;
+    if (coolUntil > now) continue;
+
+    try {
+      results = await callGeminiModel(modelName, apiKey, promptText);
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (err.status === 404) {
+        disabledModelsInSession.add(modelName);
+        await writeLog('WARN', `[AI] Model ${modelName} tra ve HTTP_404, vo hieu hoa trong phien.`);
+      } else if (err.status === 429 || err.status === 503) {
+        modelCooldownUntil.set(modelName, Date.now() + 60000);
+        await writeLog('WARN', `[AI] Model ${modelName} bi ${err.message}, dat cooldown 60s va thu model ke tiep.`);
+      } else {
+        await writeLog('WARN', `[AI] Model ${modelName} loi (${err.message}), thu model ke tiep.`);
+      }
     }
+  }
+
+  if (!results) {
+    throw new Error(lastErr ? lastErr.message : 'ALL_MODELS_COOLDOWN_OR_UNAVAILABLE');
   }
   if (!Array.isArray(results)) {
     throw new Error('GEMINI_INVALID_JSON_ARRAY');
@@ -697,10 +766,40 @@ async function runThreadsAutoComment(options = {}) {
     await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
     await new Promise((r) => setTimeout(r, 1500));
 
-    const newThreadBtn = navPage.locator('[role="button"][aria-label="Thread mới"]').first();
-    if (!(await newThreadBtn.isVisible().catch(() => false))) {
-      throw new Error('CHUA_DANG_NHAP_THREADS: Khong thay nut Thread moi. Hay dang nhap Threads truoc.');
+    const loginCandidates = [
+      navPage.getByRole('button', { name: 'Thread mới' }).first(),
+      navPage.getByRole('button', { name: 'New thread' }).first(),
+      navPage
+        .locator(
+          '[role="button"][aria-label="Thread mới"], [role="button"][aria-label="New thread"], [role="button"][aria-label="Tạo"], [role="button"][aria-label="Create"]'
+        )
+        .first(),
+      navPage.getByText('Có gì mới?', { exact: true }).first(),
+      navPage.getByText("What's new?", { exact: true }).first()
+    ];
+
+    let loggedInDetected = false;
+    const loginDeadline = Date.now() + 15000;
+    while (Date.now() < loginDeadline && !loggedInDetected) {
+      for (const cand of loginCandidates) {
+        if (await cand.isVisible().catch(() => false)) {
+          loggedInDetected = true;
+          break;
+        }
+      }
+      if (!loggedInDetected) await new Promise((r) => setTimeout(r, 300));
     }
+
+    if (!loggedInDetected) {
+      const loggedOut = await isThreadsLoggedOut(navPage);
+      if (loggedOut) {
+        throw new Error('CHUA_DANG_NHAP_THREADS: Tài khoản Threads chưa đăng nhập. Hãy bấm "Đăng nhập lại" ở Tab Threads rồi thử lại.');
+      }
+      throw new Error(
+        `THREADS_COMMENT_UI_SELECTOR_CHANGED [step=login_check] url=${navPage.url()} | tried=Thread mới, New thread, Tạo, Create, Có gì mới?, What's new?`
+      );
+    }
+    await writeLog('INFO', '[Auto-Comment] Da xac nhan dang nhap Threads thanh cong.');
 
     const selfHref = await navPage.locator('a[href^="/@"]').first().getAttribute('href').catch(() => '');
     const selfUsername = selfHref ? selfHref.replace(/^\/@/, '').split('/')[0] : '';
@@ -723,9 +822,17 @@ async function runThreadsAutoComment(options = {}) {
 
     const seenInSession = new Set();
     let emptyRounds = 0;
+    let turnIndex = 0;
+    let kwIndex = 0;
+    const minDelaySec = Math.max(10, Math.round((Number(cfg.minDelayMinutes) || 3) * 60));
+    const maxDelaySec = Math.max(minDelaySec, Math.round((Number(cfg.maxDelayMinutes) || 7) * 60));
+    const maxAgeHours = Number(cfg.maxPostAgeHours) > 0 ? Number(cfg.maxPostAgeHours) : 48;
+    const searchMaxDays = Math.min(Number(cfg.maxPostAgeDays) || 7, Math.max(1, Math.ceil(maxAgeHours / 24)));
 
-    while (!stopRequested && candidates.length < targetCount) {
-      const batchLimit = useAi ? 8 : targetCount - candidates.length;
+    while (!stopRequested && succeeded < targetCount && !circuitBroken) {
+      const remainingNeed = targetCount - succeeded;
+      const microTarget = Math.min(3, remainingNeed);
+      const batchLimit = useAi ? 8 : Math.min(5, remainingNeed);
       const roundPool = [];
       const addUniqueRound = (list) => {
         for (const p of list) {
@@ -736,118 +843,149 @@ async function runThreadsAutoComment(options = {}) {
         }
       };
 
-      const shouldReload = seenInSession.size > 0;
-      if (shouldReload) {
-        await navPage.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
-        await new Promise((r) => setTimeout(r, 2000));
-      } else {
-        await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await new Promise((r) => setTimeout(r, 2000));
-      }
+      const useSearchTurn = keywords.length > 0 && turnIndex % 2 === 0;
+      turnIndex += 1;
 
-      await writeLog(
-        'INFO',
-        `[Auto-Comment] Dang luot Newfeed trang chu (${useAi ? 'che do AI Gemini' : `tu khoa: ${keywords.length || 'tat ca'}`}, da chot ${candidates.length}/${targetCount} bai)...`
-      );
-      addUniqueRound(await collectPostsFromPage(navPage, 'FEED', selfUsername, batchLimit, { ...baseFilterCfg, maxScrolls: 15 }));
+      if (useSearchTurn) {
+        const kw = keywords[kwIndex % keywords.length];
+        kwIndex += 1;
+        const searchUrl = `https://www.threads.com/search?q=${encodeURIComponent(kw)}&serp_type=default`;
+        await navPage.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 2000));
+        await writeLog(
+          'INFO',
+          `[Auto-Comment] Luot SEARCH tu khoa "${kw}" (loc <= ${maxAgeHours}h, da comment ${succeeded}/${targetCount})...`
+        );
+        addUniqueRound(
+          await collectPostsFromPage(navPage, `SEARCH:${kw}`, selfUsername, batchLimit, {
+            ...baseFilterCfg,
+            maxPostAgeDays: searchMaxDays,
+            targetKeywords: [],
+            maxScrolls: 4
+          })
+        );
+      } else {
+        if (turnIndex > 1) {
+          await navPage.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+          await new Promise((r) => setTimeout(r, 2000));
+        } else {
+          await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        await writeLog(
+          'INFO',
+          `[Auto-Comment] Luot FEED trang chu (${useAi ? 'AI 7-model fallback' : `tu khoa: ${keywords.length || 'tat ca'}`}, da comment ${succeeded}/${targetCount})...`
+        );
+        addUniqueRound(
+          await collectPostsFromPage(navPage, 'FEED', selfUsername, batchLimit, {
+            ...baseFilterCfg,
+            maxScrolls: 3
+          })
+        );
+      }
 
       if (roundPool.length === 0) {
         emptyRounds += 1;
-        await writeLog('WARN', `[Auto-Comment] Chua thay bai moi tren Newfeed (lan ${emptyRounds}), tam nghi 15s roi lam moi Feed...`);
-        await waitWithStop(15);
+        await writeLog('WARN', `[Auto-Comment] Chua thay bai moi qua Tang 1 (lan ${emptyRounds}), tam nghi 10s...`);
+        await waitWithStop(10);
         continue;
       }
       emptyRounds = 0;
 
+      const microBatch = [];
       if (useAi) {
         try {
           const aiPassed = await filterCandidatesWithGeminiBatch(
             roundPool,
             String(cfg.geminiApiKey).trim(),
             cfg.aiTargetPrompt,
-            cfg.aiMinScore
+            cfg.aiMinScore,
+            cfg.aiModelsFallback
           );
           for (const p of aiPassed) {
-            if (candidates.length < targetCount) candidates.push(p);
+            if (microBatch.length < Math.max(microTarget, 5)) microBatch.push(p);
           }
         } catch (aiErr) {
           await writeLog('WARN', `[AI] Chuyen sang loc tu khoa thuong (ly do: ${aiErr.message || 'API loi'})`);
           const fb = filterByKeywordsFallback(roundPool, keywords);
           for (const p of fb) {
-            if (candidates.length < targetCount) candidates.push(p);
+            if (microBatch.length < Math.max(microTarget, 5)) microBatch.push(p);
           }
         }
       } else {
         for (const p of roundPool) {
-          if (candidates.length < targetCount) candidates.push(p);
+          if (microBatch.length < Math.max(microTarget, 5)) microBatch.push(p);
         }
       }
 
-      if (!stopRequested && candidates.length < targetCount) {
-        await new Promise((r) => setTimeout(r, 2000));
+      if (microBatch.length === 0) {
+        await writeLog('INFO', '[Auto-Comment] Tang 2 khong chot duoc bai phu hop trong luot nay, chuyen luot ke...');
+        continue;
+      }
+
+      await writeLog('INFO', `[Auto-Comment] Micro-batch chot duoc ${microBatch.length} bai, bat dau comment ngay...`);
+      for (let i = 0; i < microBatch.length && !stopRequested && succeeded < targetCount; i += 1) {
+        const post = microBatch[i];
+        const rawTpl = templates[Math.floor(Math.random() * templates.length)];
+        const rawText = typeof rawTpl === 'string' ? rawTpl : String(rawTpl?.text || '');
+        const commentText = resolveSpinText(rawText);
+        const rawMediaList = Array.isArray(rawTpl?.mediaList)
+          ? rawTpl.mediaList.map((m) => m?.mediaPath).filter(Boolean)
+          : rawTpl?.mediaPath
+            ? [String(rawTpl.mediaPath)]
+            : [];
+        const validMediaPaths = rawMediaList.filter((p) => fsSync.existsSync(p));
+        const hasMedia = validMediaPaths.length > 0;
+        if (!commentText && !hasMedia) continue;
+
+        processed += 1;
+        progressState.phase = 'RUNNING';
+        try {
+          await commentOnPost(
+            context,
+            post,
+            { text: commentText, mediaList: validMediaPaths.map((p) => ({ mediaPath: p })) },
+            dryRun
+          );
+          await recordCommentEntry({
+            ...post,
+            commentText: commentText || `[Media: ${validMediaPaths.length} file]`,
+            status: dryRun ? 'DRY_RUN' : 'DONE'
+          });
+          consecutiveErrors = 0;
+          succeeded += 1;
+          progressState.sessionDone = succeeded;
+
+          if (!dryRun && succeeded < targetCount && !stopRequested) {
+            const delaySec = Math.floor(Math.random() * (maxDelaySec - minDelaySec + 1)) + minDelaySec;
+            await writeLog('INFO', `[Auto-Comment] Cho gian cach ${delaySec}s truoc bai tiep theo...`);
+            await waitWithStop(delaySec);
+          }
+        } catch (err) {
+          consecutiveErrors += 1;
+          failed += 1;
+          await recordCommentEntry({
+            ...post,
+            commentText,
+            status: 'FAILED',
+            errorMessage: String(err && err.message ? err.message : err)
+          });
+          await writeLog('ERROR', `[Auto-Comment] Loi (${consecutiveErrors}/${CIRCUIT_BREAKER_THRESHOLD}): ${err.message}`);
+          if (consecutiveErrors >= CIRCUIT_BREAKER_THRESHOLD) {
+            circuitBroken = true;
+            await writeLog('WARN', '[Auto-Comment] CIRCUIT BREAKER KICH HOAT: Dung phien.');
+            break;
+          }
+        }
       }
     }
 
     await navPage.close().catch(() => {});
-
-    const minDelaySec = Math.max(10, Math.round((Number(cfg.minDelayMinutes) || 3) * 60));
-    const maxDelaySec = Math.max(minDelaySec, Math.round((Number(cfg.maxDelayMinutes) || 7) * 60));
-
-    for (let i = 0; i < candidates.length && !stopRequested; i += 1) {
-      const post = candidates[i];
-      const rawTpl = templates[Math.floor(Math.random() * templates.length)];
-      const rawText = typeof rawTpl === 'string' ? rawTpl : String(rawTpl?.text || '');
-      const commentText = resolveSpinText(rawText);
-      const rawMediaList = Array.isArray(rawTpl?.mediaList)
-        ? rawTpl.mediaList.map((m) => m?.mediaPath).filter(Boolean)
-        : rawTpl?.mediaPath
-          ? [String(rawTpl.mediaPath)]
-          : [];
-      const validMediaPaths = rawMediaList.filter((p) => fsSync.existsSync(p));
-      const hasMedia = validMediaPaths.length > 0;
-      if (!commentText && !hasMedia) continue;
-
-      processed += 1;
-      progressState.phase = 'RUNNING';
-      try {
-        await commentOnPost(
-          context,
-          post,
-          { text: commentText, mediaList: validMediaPaths.map((p) => ({ mediaPath: p })) },
-          dryRun
-        );
-        await recordCommentEntry({
-          ...post,
-          commentText: commentText || `[Media: ${validMediaPaths.length} file]`,
-          status: dryRun ? 'DRY_RUN' : 'DONE'
-        });
-        consecutiveErrors = 0;
-        succeeded += 1;
-        progressState.sessionDone = succeeded;
-
-        if (!dryRun && i < candidates.length - 1 && !stopRequested) {
-          const delaySec = Math.floor(Math.random() * (maxDelaySec - minDelaySec + 1)) + minDelaySec;
-          await writeLog('INFO', `[Auto-Comment] Cho gian cach ${delaySec}s truoc bai tiep theo...`);
-          await waitWithStop(delaySec);
-        }
-      } catch (err) {
-        consecutiveErrors += 1;
-        failed += 1;
-        await recordCommentEntry({
-          ...post,
-          commentText,
-          status: 'FAILED',
-          errorMessage: String(err && err.message ? err.message : err)
-        });
-        await writeLog('ERROR', `[Auto-Comment] Loi (${consecutiveErrors}/${CIRCUIT_BREAKER_THRESHOLD}): ${err.message}`);
-        if (consecutiveErrors >= CIRCUIT_BREAKER_THRESHOLD) {
-          circuitBroken = true;
-          await writeLog('WARN', '[Auto-Comment] CIRCUIT BREAKER KICH HOAT: Dung phien.');
-          break;
-        }
-      }
-    }
+  } catch (outerErr) {
+    await writeLog('ERROR', `[Auto-Comment] Loi nghiem trong trong phien chay: ${outerErr && outerErr.message ? outerErr.message : outerErr}`);
+    throw outerErr;
   } finally {
+    await writeLog('INFO', `[Auto-Comment] Ket thuc phien chay: processed=${processed}, succeeded=${succeeded}, failed=${failed}, circuitBroken=${circuitBroken}`);
     progressState.phase = 'IDLE';
     progressState.waitSecondsLeft = 0;
     await context.close().catch(() => {});

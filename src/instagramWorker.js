@@ -13,6 +13,19 @@ const LOGS_DIR = path.join(ROOT_DIR, 'logs');
 const IG_LOG_FILE = path.join(LOGS_DIR, 'instagram-worker.log');
 const CIRCUIT_BREAKER_THRESHOLD = 2;
 
+let stopRequested = false;
+let activeBrowserContext = null;
+
+async function requestStopInstagram(force = false) {
+  stopRequested = true;
+  if (force && activeBrowserContext) {
+    try {
+      await activeBrowserContext.close();
+    } catch (_) {}
+    activeBrowserContext = null;
+  }
+}
+
 async function writeLog(level, message) {
   const line = `[${toLocalISOString(new Date())}] [${level}] ${message}`;
   if (level === 'ERROR' || level === 'WARN') console.error(line);
@@ -258,6 +271,7 @@ async function processSingleInstagramPost(context, job, cfg, options = {}) {
 }
 
 async function runInstagramQueue(options = {}) {
+  stopRequested = false;
   const dryRun = Boolean(options.dryRun);
   const limit = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : Infinity;
   const cfg = await loadInstagramConfig();
@@ -271,6 +285,7 @@ async function runInstagramQueue(options = {}) {
 
   await writeLog('INFO', `[Instagram] Bat dau phien (${dryRun ? 'DRY-RUN' : 'REAL'}) voi ${pending.length} job.`);
   const context = await launchInstagramPersistentContext();
+  activeBrowserContext = context;
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
@@ -288,6 +303,10 @@ async function runInstagramQueue(options = {}) {
 
   try {
     for (const job of pending) {
+      if (stopRequested) {
+        await writeLog('WARN', '[Instagram] Da nhan lenh dung tu nguoi dung.');
+        break;
+      }
       processed += 1;
       try {
         await processSingleInstagramPost(context, job, cfg, { dryRun });
@@ -314,7 +333,12 @@ async function runInstagramQueue(options = {}) {
       }
     }
   } finally {
-    await context.close().catch(() => {});
+    if (activeBrowserContext) {
+      await activeBrowserContext.close().catch(() => {});
+      activeBrowserContext = null;
+    } else {
+      await context.close().catch(() => {});
+    }
   }
 
   return { processed, succeeded, failed, circuitBroken, dryRun };
@@ -322,5 +346,6 @@ async function runInstagramQueue(options = {}) {
 
 module.exports = {
   processSingleInstagramPost,
-  runInstagramQueue
+  runInstagramQueue,
+  requestStopInstagram
 };

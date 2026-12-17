@@ -13,6 +13,19 @@ const LOGS_DIR = path.join(ROOT_DIR, 'logs');
 const FB_LOG_FILE = path.join(LOGS_DIR, 'facebook-worker.log');
 const CIRCUIT_BREAKER_THRESHOLD = 2;
 
+let stopRequested = false;
+let activeBrowserContext = null;
+
+async function requestStopFacebook(force = false) {
+  stopRequested = true;
+  if (force && activeBrowserContext) {
+    try {
+      await activeBrowserContext.close();
+    } catch (_) {}
+    activeBrowserContext = null;
+  }
+}
+
 async function writeLog(level, message) {
   const line = `[${toLocalISOString(new Date())}] [${level}] ${message}`;
   if (level === 'ERROR' || level === 'WARN') console.error(line);
@@ -271,6 +284,7 @@ async function processSingleFacebookPost(context, job, cfg, options = {}) {
 }
 
 async function runFacebookQueue(options = {}) {
+  stopRequested = false;
   const dryRun = Boolean(options.dryRun);
   const limit = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : Infinity;
   const cfg = await loadFacebookConfig();
@@ -284,6 +298,7 @@ async function runFacebookQueue(options = {}) {
 
   await writeLog('INFO', `[Facebook] Bat dau phien (${dryRun ? 'DRY-RUN' : 'REAL'}) voi ${pending.length} job.`);
   const context = await launchFacebookPersistentContext();
+  activeBrowserContext = context;
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
@@ -301,6 +316,10 @@ async function runFacebookQueue(options = {}) {
 
   try {
     for (const job of pending) {
+      if (stopRequested) {
+        await writeLog('WARN', '[Facebook] Da nhan lenh dung tu nguoi dung.');
+        break;
+      }
       processed += 1;
       try {
         await processSingleFacebookPost(context, job, cfg, { dryRun });
@@ -327,7 +346,12 @@ async function runFacebookQueue(options = {}) {
       }
     }
   } finally {
-    await context.close().catch(() => {});
+    if (activeBrowserContext) {
+      await activeBrowserContext.close().catch(() => {});
+      activeBrowserContext = null;
+    } else {
+      await context.close().catch(() => {});
+    }
   }
 
   return { processed, succeeded, failed, circuitBroken, dryRun };
@@ -335,5 +359,6 @@ async function runFacebookQueue(options = {}) {
 
 module.exports = {
   processSingleFacebookPost,
-  runFacebookQueue
+  runFacebookQueue,
+  requestStopFacebook
 };

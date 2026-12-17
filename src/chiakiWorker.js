@@ -65,7 +65,7 @@ async function processSingleChiakiVideo(page, job, cfg, options = {}) {
   const dryRun = Boolean(options.dryRun);
   const title = String(job.title || path.parse(job.fileName || 'video').name).trim().slice(0, 120);
   const description = String(job.description || '').trim().slice(0, 500);
-  const productKeyword = String(job.productKeyword || cfg.productKeyword || '').trim();
+  const productKeyword = String(job.productKeyword || '').normalize('NFC').replace(/\s+/g, ' ').trim();
 
   await writeLog('INFO', `Bắt đầu xử lý video: ${job.fileName} (dryRun=${dryRun})`);
   setChiakiStatus({
@@ -184,8 +184,10 @@ async function processSingleChiakiVideo(page, job, cfg, options = {}) {
     await descInput.fill(description);
   }
 
-  if (productKeyword) {
-    await writeLog('INFO', `Đang tìm và gắn sản phẩm theo từ khóa: "${productKeyword}"`);
+  if (!productKeyword) {
+    throw new Error(`THIEU_TU_KHOA_SP_CHIAKI: Video "${job.fileName}" chưa có Từ khóa SP.`);
+  }
+  await writeLog('INFO', `[CHIAKI-PRODUCT] Video "${job.fileName}" dang tim dung tu khoa: "${productKeyword}"`);
     const openPopupBtn = page.locator('button[ng-click="openProductPopup()"]').first();
     await openPopupBtn.waitFor({ state: 'visible', timeout: 10000 });
     await openPopupBtn.click();
@@ -252,7 +254,6 @@ async function processSingleChiakiVideo(page, job, cfg, options = {}) {
     const confirmBtn = page.locator('button[ng-click="confirmProductSelection()"]').first();
     await confirmBtn.click();
     await page.waitForTimeout(600);
-  }
 
   if (dryRun) {
     setChiakiStatus({ stepText: 'Đang chụp ảnh Dry Run...' });
