@@ -1313,8 +1313,19 @@
       document.getElementById('t_intervalMax').value = c.intervalMinutesMax ?? 120;
       document.getElementById('t_defaultCommunity').value = c.defaultCommunity || '';
       const bulkCommEl = document.getElementById('t_bulkCommunity');
-      if (bulkCommEl && !bulkCommEl.value.trim() && c.defaultCommunity) {
-        bulkCommEl.value = c.defaultCommunity;
+      if (!window.tBulkFormInitialized) {
+        const capEl = document.getElementById('t_bulkCaption');
+        if (capEl) {
+          capEl.value = c.bulkContentTemplate || '';
+          const cntEl = document.getElementById('t_bulkCaptionCount');
+          if (cntEl) cntEl.textContent = `${capEl.value.length}/500`;
+        }
+        const varyEl = document.getElementById('t_bulkAutoVariation');
+        if (varyEl) varyEl.checked = c.bulkAutoVary !== false;
+        if (bulkCommEl) {
+          bulkCommEl.value = c.bulkCommunityName || c.defaultCommunity || '';
+        }
+        window.tBulkFormInitialized = true;
       }
       renderThreadsQueue();
       renderThreadsWorkerState();
@@ -1518,6 +1529,17 @@
       document.getElementById('fb_defaultAffiliateTitle').value = c.defaultAffiliateTitle || '';
       document.getElementById('fb_shareToStory').checked = c.shareToStory !== false;
       document.getElementById('fb_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
+      if (!window.fbBulkFormInitialized) {
+        const fbCapEl = document.getElementById('fb_bulkCaption');
+        if (fbCapEl) fbCapEl.value = c.bulkContentTemplate || '';
+        const fbVaryEl = document.getElementById('fb_bulkAutoVariation');
+        if (fbVaryEl) fbVaryEl.checked = c.bulkAutoVary !== false;
+        const fbUrlEl = document.getElementById('fb_bulkAffUrl');
+        if (fbUrlEl) fbUrlEl.value = c.bulkAffUrl || '';
+        const fbTitleEl = document.getElementById('fb_bulkAffTitle');
+        if (fbTitleEl) fbTitleEl.value = c.bulkAffTitle || '';
+        window.fbBulkFormInitialized = true;
+      }
       renderFbQueue();
       renderFbWorkerState();
     }
@@ -1702,6 +1724,11 @@
       document.getElementById('ig_intervalMin').value = c.intervalMinutesMin ?? 60;
       document.getElementById('ig_autoMinimizeWindow').checked = c.autoMinimizeWindow !== false;
       document.getElementById('ig_intervalMax').value = c.intervalMinutesMax ?? 120;
+      if (!window.igBulkFormInitialized) {
+        const igCapEl = document.getElementById('ig_bulkCaption');
+        if (igCapEl) igCapEl.value = c.bulkContentTemplate || '';
+        window.igBulkFormInitialized = true;
+      }
       renderIgQueue();
       renderIgWorkerState();
     }
@@ -1861,6 +1888,21 @@
       document.getElementById('yt_defTitleCnt').textContent = `${(c.defaultTitle || '').length}/100`;
       document.getElementById('yt_defaultDescription').value = c.defaultDescription || '';
       document.getElementById('yt_defDescCnt').textContent = `${(c.defaultDescription || '').length}/5000`;
+      if (!window.ytBulkFormInitialized) {
+        const ytTitleEl = document.getElementById('yt_bulkTitle');
+        if (ytTitleEl) {
+          ytTitleEl.value = c.bulkTitleTemplate || '';
+          const cnt = document.getElementById('yt_bulkTitleCnt');
+          if (cnt) cnt.textContent = `${ytTitleEl.value.length}/100`;
+        }
+        const ytDescEl = document.getElementById('yt_bulkDesc');
+        if (ytDescEl) {
+          ytDescEl.value = c.bulkDescTemplate || '';
+          const cnt = document.getElementById('yt_bulkDescCnt');
+          if (cnt) cnt.textContent = `${ytDescEl.value.length}/5000`;
+        }
+        window.ytBulkFormInitialized = true;
+      }
       renderYtQueue();
       renderYtWorkerState();
     }
