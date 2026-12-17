@@ -3,6 +3,7 @@ const fs = require('fs/promises');
 const fsSync = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { chromium } = require('playwright');
 const {
   ROOT_DIR,
   loadCampaignConfig,
@@ -27,7 +28,7 @@ const {
   resetFailedThreadsToPending,
   bulkUpdateThreadsCommunity
 } = require('./threadsQueueManager');
-const { runThreadsQueue } = require('./threadsWorker');
+const { runThreadsQueue, requestStopThreads } = require('./threadsWorker');
 const {
   resolveFbMediaDir,
   loadFacebookConfig,
@@ -95,6 +96,7 @@ let chiakiRunning = false;
 let chiakiStopRequested = false;
 let chiakiLastResult = null;
 let chiakiLastError = null;
+let threadsReloginContext = null;
 
 const PUBLIC_HTML = path.join(ROOT_DIR, 'public', 'index.html');
 const DEFAULT_PORT = 3456;
@@ -389,6 +391,77 @@ async function handleRequest(req, res) {
           ? 'Đã bắt buộc dừng Shopee Worker và giải phóng trạng thái.'
           : 'Đã gửi yêu cầu dừng Shopee Worker (chờ hoàn tất bước hiện tại).'
       });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/stop') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const force = Boolean(body && body.force);
+      await requestStopThreads(force);
+      if (force) {
+        channelStates.threads.running = false;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        force,
+        running: channelStates.threads.running,
+        message: force
+          ? 'Đã bắt buộc dừng Threads Worker và giải phóng trạng thái.'
+          : 'Đã gửi yêu cầu dừng Threads Worker (chờ hoàn tất bước hiện tại).'
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads/relogin') {
+      if (channelStates.threads.running) {
+        sendJson(res, 409, { error: 'Threads Worker đang chạy. Vui lòng chờ hoàn tất hoặc dừng worker trước khi đăng nhập lại.' });
+        return;
+      }
+      if (threadsReloginContext) {
+        try {
+          const p = threadsReloginContext.pages()[0];
+          if (p) await p.bringToFront();
+          sendJson(res, 200, {
+            ok: true,
+            alreadyOpen: true,
+            message: 'Cửa sổ đăng nhập Threads đang mở sẵn. Hãy đăng nhập xong rồi đóng cửa sổ đó.'
+          });
+          return;
+        } catch (_) {
+          threadsReloginContext = null;
+        }
+      }
+      const cfg = await loadThreadsConfig().catch(() => ({}));
+      const profilePath = path.join(ROOT_DIR, 'chrome_profile_threads');
+      fsSync.mkdirSync(profilePath, { recursive: true });
+      const targetUrl = (cfg.threadsUrl || 'https://www.threads.com/').trim();
+      try {
+        const ctx = await chromium.launchPersistentContext(profilePath, {
+          channel: 'chrome',
+          headless: false,
+          viewport: null
+        });
+        threadsReloginContext = ctx;
+        ctx.on('close', () => {
+          threadsReloginContext = null;
+          console.log('[threads:relogin] Da dong phien dang nhap lai Threads.');
+        });
+        const page = ctx.pages()[0] || (await ctx.newPage());
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
+          console.error('[threads:relogin] goto loi:', e.message);
+        });
+        sendJson(res, 200, {
+          ok: true,
+          profilePath,
+          url: targetUrl,
+          message: 'Đã mở cửa sổ Chrome riêng (profile Threads). Hãy đăng nhập Threads trên cửa sổ này, xong đóng hoàn toàn cửa sổ đó rồi bấm chạy lại Threads.'
+        });
+      } catch (err) {
+        threadsReloginContext = null;
+        sendJson(res, 500, {
+          error: 'Không mở được trình duyệt đăng nhập Threads (có thể profile đang bị tiến trình khác giữ khóa – hãy đóng các cửa sổ Chrome Threads cũ): ' + err.message
+        });
+      }
       return;
     }
 

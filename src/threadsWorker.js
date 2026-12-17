@@ -12,6 +12,19 @@ const {
 
 const THREADS_PROFILE_DIR = path.join(ROOT_DIR, 'chrome_profile_threads');
 
+let stopRequested = false;
+let activeBrowserContext = null;
+
+async function requestStopThreads(force = false) {
+  stopRequested = true;
+  if (force && activeBrowserContext) {
+    try {
+      await activeBrowserContext.close();
+    } catch (_) {}
+    activeBrowserContext = null;
+  }
+}
+
 async function launchThreadsPersistentContext() {
   fsSync.mkdirSync(THREADS_PROFILE_DIR, { recursive: true });
   const options = { headless: false, viewport: null, args: getAutoMinimizeArgs({ loginOnly: false }) };
@@ -56,17 +69,58 @@ async function processSingleThreadsPost(context, job, cfg, options = {}) {
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await humanDelay(actionDelayMs);
 
-    // Buoc 1 & 2: Kiem tra dang nhap & mo khung soan bai "Thread mới"
-    const newThreadBtn = page.locator('[role="button"][aria-label="Thread mới"]').first();
-    try {
-      await newThreadBtn.waitFor({ state: 'visible', timeout: 15000 });
-    } catch {
-      throw new Error('CHUA_DANG_NHAP_THREADS: Khong thay nut "Thread mới". Hay chay npm run inspect-threads de dang nhap lai.');
+    // Buoc 1 & 2: Kiem tra dang nhap & mo khung soan bai (ho tro nhieu selector thuc te cua Threads)
+    const composerCandidates = [
+      page.getByRole('button', { name: 'Thread mới' }).first(),
+      page.getByRole('button', { name: 'New thread' }).first(),
+      page.locator('[role="button"][aria-label="Tạo"], [role="button"][aria-label="Create"], a[aria-label="Tạo"], a[aria-label="Create"]').first(),
+      page.getByText('Có gì mới?', { exact: true }).first(),
+      page.getByText("What's new?", { exact: true }).first(),
+      page.getByRole('button', { name: 'Đăng', exact: true }).first()
+    ];
+
+    let newThreadBtn = null;
+    const composerDeadline = Date.now() + 15000;
+    while (Date.now() < composerDeadline && !newThreadBtn) {
+      for (const cand of composerCandidates) {
+        if (await cand.isVisible().catch(() => false)) {
+          newThreadBtn = cand;
+          break;
+        }
+      }
+      if (!newThreadBtn) await new Promise((r) => setTimeout(r, 300));
+    }
+
+async function isThreadsLoggedOut(page) {
+  const curUrl = page.url() || '';
+  if (curUrl.includes('/login')) return true;
+  const loginSignals = [
+    page.getByRole('button', { name: 'Đăng nhập', exact: true }).first(),
+    page.getByRole('button', { name: 'Log in', exact: true }).first(),
+    page.getByText('Tiếp tục bằng Instagram', { exact: false }).first(),
+    page.getByText('Continue with Instagram', { exact: false }).first()
+  ];
+  for (const sig of loginSignals) {
+    if (await sig.isVisible().catch(() => false)) return true;
+  }
+  return false;
+}
+
+    if (!newThreadBtn) {
+      const loggedOut = await isThreadsLoggedOut(page);
+      if (loggedOut) {
+        throw new Error('CHUA_DANG_NHAP_THREADS: Tài khoản Threads chưa đăng nhập. Hãy bấm nút "Đăng nhập lại" trên Tab Threads.');
+      }
+      throw new Error(
+        `THREADS_UI_SELECTOR_CHANGED [step=open_composer] url=${page.url()} | tried=Thread mới, New thread, Tạo, Create, Có gì mới?, What's new?, Đăng`
+      );
     }
 
     await newThreadBtn.click();
     const dialog = page.locator('[role="dialog"]').filter({ has: page.locator('[role="textbox"]') }).last();
-    await dialog.waitFor({ state: 'visible', timeout: 10000 });
+    await dialog.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {
+      throw new Error(`THREADS_UI_SELECTOR_CHANGED [step=caption_input] url=${page.url()} | selector=[role="dialog"] [role="textbox"]`);
+    });
     await humanDelay(actionDelayMs);
 
     // Buoc 3: Dien noi dung van ban (caption) - bao toan xuong dong (\n)
@@ -89,7 +143,9 @@ async function processSingleThreadsPost(context, job, cfg, options = {}) {
     const community = typeof job.community === 'string' ? job.community.trim() : '';
     if (community) {
       const topicInput = dialog.locator('input[placeholder="Cộng đồng hoặc chủ đề"]').first();
-      await topicInput.waitFor({ state: 'visible', timeout: 8000 });
+      await topicInput.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {
+        throw new Error(`THREADS_UI_SELECTOR_CHANGED [step=community_picker] url=${page.url()} | selector=input[placeholder*="Chủ đề"]`);
+      });
       await topicInput.click();
       await topicInput.fill(community);
       await humanDelay(1000);
@@ -110,7 +166,9 @@ async function processSingleThreadsPost(context, job, cfg, options = {}) {
     // Buoc 4: Tai file anh/video neu co
     if (job.filePath) {
       const fileInput = dialog.locator('input[type="file"]').first();
-      await fileInput.waitFor({ state: 'attached', timeout: 10000 });
+      await fileInput.waitFor({ state: 'attached', timeout: 10000 }).catch(() => {
+        throw new Error(`THREADS_UI_SELECTOR_CHANGED [step=media_input] url=${page.url()} | selector=input[type="file"]`);
+      });
       await fileInput.setInputFiles(job.filePath);
       await writeLog('INFO', `[Threads] Da chon media ${job.fileName}, dang cho tai len...`);
 
@@ -223,6 +281,7 @@ async function processSingleThreadsPost(context, job, cfg, options = {}) {
 }
 
 async function runThreadsQueue(options = {}) {
+  stopRequested = false;
   const dryRun = Boolean(options.dryRun);
   const limit = Number.isFinite(options.limit) && options.limit > 0 ? options.limit : Infinity;
   const cfg = await loadThreadsConfig();
@@ -235,10 +294,28 @@ async function runThreadsQueue(options = {}) {
   if (limit < pending.length) pending = pending.slice(0, limit);
 
   await writeLog('INFO', `[Threads] Bat dau phien (${dryRun ? 'DRY-RUN' : 'REAL'}) voi ${pending.length} job.`);
-  const context = await launchThreadsPersistentContext();
-  const pages = context.pages();
-  if (pages.length === 0) await context.newPage();
-  else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
+  let context;
+  try {
+    context = await launchThreadsPersistentContext();
+    activeBrowserContext = context;
+    const pages = context.pages();
+    if (pages.length === 0) await context.newPage();
+    else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
+  } catch (openErr) {
+    const openMsg = openErr && openErr.message ? openErr.message : String(openErr || '');
+    if (
+      openMsg.includes('Failed to open a new tab') ||
+      openMsg.includes('Target.createTarget') ||
+      openMsg.includes('SingletonLock') ||
+      openMsg.includes('ProcessSingleton')
+    ) {
+      await writeLog('WARN', `[Threads] Xung dot khoa profile Chrome: ${openMsg}`);
+      throw new Error(
+        'PROFILE_DANG_MO: Profile Chrome Threads đang được mở (có thể là cửa sổ Đăng nhập lại). Vui lòng đóng hoàn toàn cửa sổ Chrome đó rồi bấm chạy lại.'
+      );
+    }
+    throw openErr;
+  }
   if (cfg.autoMinimizeWindow !== false) {
     await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
   } else {
@@ -279,7 +356,12 @@ async function runThreadsQueue(options = {}) {
       }
     }
   } finally {
-    await context.close().catch(() => {});
+    if (activeBrowserContext) {
+      await activeBrowserContext.close().catch(() => {});
+      activeBrowserContext = null;
+    } else {
+      await context.close().catch(() => {});
+    }
   }
 
   return { processed, succeeded, failed, circuitBroken, dryRun };
@@ -287,5 +369,6 @@ async function runThreadsQueue(options = {}) {
 
 module.exports = {
   processSingleThreadsPost,
-  runThreadsQueue
+  runThreadsQueue,
+  requestStopThreads
 };

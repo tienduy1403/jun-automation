@@ -355,7 +355,10 @@
       <div class="row-actions">
         <button type="button" class="warn" id="t_btnDryRun" onclick="triggerThreadsRun(true)">Chạy thử 1 bài (Dry Run)</button>
         <button type="button" class="success" id="t_btnRealRun" onclick="triggerThreadsRun(false)">Bắt đầu chạy thật Threads</button>
+        <button type="button" class="outline" id="t_btnStop" onclick="stopThreadsWorker(false)">Dừng</button>
+        <button type="button" class="outline" id="t_btnForceStop" style="border-color:#dc2626;color:#dc2626;" onclick="stopThreadsWorker(true)">Bắt buộc dừng</button>
         <button type="button" class="outline" onclick="loadThreadsState()">Làm mới trạng thái</button>
+        <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openThreadsLogin()">Đăng nhập lại</button>
       </div>
     </section>
   </div>
@@ -1294,6 +1297,36 @@
           clearInterval(threadsPollTimer);
           threadsPollTimer = null;
         }
+      }
+    }
+
+    async function stopThreadsWorker(force) {
+      if (force && !confirm('Bắt buộc dừng sẽ đóng ngay trình duyệt Threads đang chạy và giải phóng trạng thái. Tiếp tục?')) {
+        return;
+      }
+      try {
+        const res = await fetch('/api/threads/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force: Boolean(force) })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể dừng Threads Worker');
+        await loadThreadsState();
+        alert(data.message || 'Đã gửi lệnh dừng.');
+      } catch (err) {
+        alert('Lỗi khi dừng Threads Worker: ' + err.message);
+      }
+    }
+
+    async function openThreadsLogin() {
+      try {
+        const res = await fetch('/api/threads/relogin', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || 'Không thể mở cửa sổ đăng nhập Threads');
+        alert(data.message || 'Đã mở cửa sổ Google Chrome để đăng nhập Threads.');
+      } catch (err) {
+        alert('Lỗi mở đăng nhập Threads: ' + err.message);
       }
     }
 
