@@ -14,7 +14,24 @@ const {
 const CHIAKI_PROFILE_DIR = path.join(ROOT_DIR, 'chrome_profile_chiaki');
 const LOGS_DIR = path.join(ROOT_DIR, 'logs');
 const CHIAKI_LOG_FILE = path.join(LOGS_DIR, 'chiaki-worker.log');
-const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+function resolveChromeBin() {
+  if (process.env.CHROME_BIN && fsSync.existsSync(process.env.CHROME_BIN)) {
+    return process.env.CHROME_BIN;
+  }
+  if (process.platform === 'win32') {
+    const candidates = [
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+      path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe')
+    ];
+    for (const c of candidates) {
+      if (c && fsSync.existsSync(c)) return c;
+    }
+    return candidates[0];
+  }
+  return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+}
+const CHROME_BIN = resolveChromeBin();
 
 const chiakiStatus = {
   running: false,

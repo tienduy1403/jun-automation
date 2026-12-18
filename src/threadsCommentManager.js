@@ -34,6 +34,7 @@ function normalizeTemplates(list) {
       if (typeof item === 'string') {
         return {
           id: `tpl_${idx + 1}`,
+          enabled: true,
           text: item,
           mediaList: []
         };
@@ -58,6 +59,7 @@ function normalizeTemplates(list) {
       }
       return {
         id: item.id || `tpl_${idx + 1}`,
+        enabled: item.enabled !== false,
         text: typeof item.text === 'string' ? item.text : '',
         mediaList
       };

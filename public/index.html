@@ -127,7 +127,7 @@
         <div>
           <label>Thư mục chứa video nguồn trên macOS (videoInputDir)</label>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="videoInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/ten-thu-muc-video" onclick="pickFolderForInput('videoInputDir', 'Chọn thư mục chứa video Shopee')" />
+            <input type="text" id="videoInputDir" style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/ten-thu-muc-video" />
             <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('videoInputDir', 'Chọn thư mục chứa video Shopee')">Chọn thư mục...</button>
           </div>
           <div id="videoInputDirHint" style="font-size:11px;color:var(--muted);margin-top:3px;"></div>
@@ -172,15 +172,7 @@
         </label>
       </div>
 
-      <div style="margin-top:12px;">
-        <label>Danh sách sản phẩm cố định (fixedProducts)</label>
-        <div style="display:flex;gap:8px;max-width:480px;">
-          <input type="text" id="newProductInput" placeholder="Nhập tên hoặc mã SKU sản phẩm..." onkeydown="if(event.key==='Enter'){event.preventDefault();addProduct();}" />
-          <button type="button" class="outline" onclick="addProduct()">+ Thêm</button>
-        </div>
-        <div class="tag-list" id="productTags"></div>
-        <div id="fixedProductsStatus" style="font-size:12px;color:var(--success);font-weight:600;margin-top:6px;"></div>
-      </div>
+      
 
       <div class="row-actions">
         <button type="button" class="primary" onclick="saveCampaign()">Lưu cấu hình</button>
@@ -222,6 +214,17 @@
         <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
       </div>
 
+<div style="margin-top:12px;margin-bottom:12px;background:#f9fafb;padding:12px;border-radius:8px;border:1px solid var(--border);">
+        <label>Danh sách sản phẩm cố định (fixedProducts)</label>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="newProductInput" style="flex:1;min-width:260px;" placeholder="Nhập tên hoặc mã SKU sản phẩm..." onkeydown="if(event.key==='Enter'){event.preventDefault();addProduct();}" />
+          <button type="button" class="outline" onclick="addProduct()">+ Thêm</button>
+          <button type="button" class="outline" onclick="applyBulkShopeeProducts()">Áp sản phẩm cho tất cả video PENDING</button>
+        </div>
+        <div class="tag-list" id="productTags" style="margin-top:8px;"></div>
+        <div id="fixedProductsStatus" style="font-size:12px;color:var(--success);font-weight:600;margin-top:6px;"></div>
+      </div>
+
       <table>
         <thead>
           <tr>
@@ -245,6 +248,19 @@
     <!-- 3. Điều khiển chạy & Giám sát -->
     <section class="card">
       <h2>3. Điều khiển Chạy & Giám sát</h2>
+      <div id="shopee_liveStatusBox" style="margin-bottom:12px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:#f9fafb;font-size:13px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+          <div>
+            <span id="shopee_liveBadge" style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#e5e7eb;color:#374151;">Rảnh</span>
+            <strong id="shopee_liveAction" style="margin-left:6px;">Sẵn sàng</strong>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">
+            <span id="shopee_liveMeta"></span>
+            <span id="shopee_liveTime" style="margin-left:8px;"></span>
+          </div>
+        </div>
+        <div id="shopee_liveRecent" style="margin-top:6px;font-size:12px;color:#4b5563;line-height:1.45;"></div>
+      </div>
       <div class="row-actions">
         <button type="button" class="warn" id="btnDryRun" onclick="triggerRun(true)">Chạy thử 1 video (Dry Run)</button>
         <button type="button" class="success" id="btnRealRun" onclick="triggerRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
@@ -268,7 +284,7 @@
         <div>
           <label>Thư mục chứa ảnh/video Threads (mediaInputDir)</label>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="t_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/threads-media" onclick="pickFolderForInput('t_mediaInputDir', 'Chọn thư mục chứa ảnh/video Threads')" />
+            <input type="text" id="t_mediaInputDir" style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/threads-media" />
             <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('t_mediaInputDir', 'Chọn thư mục chứa ảnh/video Threads')">Chọn thư mục...</button>
           </div>
         </div>
@@ -371,7 +387,7 @@
         <div>
           <label>Thư mục chứa video Facebook (mediaInputDir)</label>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="fb_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/facebook-videos" onclick="pickFolderForInput('fb_mediaInputDir', 'Chọn thư mục chứa video Facebook')" />
+            <input type="text" id="fb_mediaInputDir" style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/facebook-videos" />
             <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('fb_mediaInputDir', 'Chọn thư mục chứa video Facebook')">Chọn thư mục...</button>
           </div>
         </div>
@@ -481,7 +497,7 @@
         <div>
           <label>Thư mục chứa ảnh/video Instagram (mediaInputDir)</label>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="ig_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/instagram-media" onclick="pickFolderForInput('ig_mediaInputDir', 'Chọn thư mục chứa ảnh/video Instagram')" />
+            <input type="text" id="ig_mediaInputDir" style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/instagram-media" />
             <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('ig_mediaInputDir', 'Chọn thư mục chứa ảnh/video Instagram')">Chọn thư mục...</button>
           </div>
         </div>
@@ -568,7 +584,7 @@
         <div>
           <label>Thư mục chứa video YouTube Shorts (mediaInputDir)</label>
           <div style="display:flex;gap:8px;align-items:center;">
-            <input type="text" id="yt_mediaInputDir" readonly style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/youtube-shorts" onclick="pickFolderForInput('yt_mediaInputDir', 'Chọn thư mục chứa video YouTube Shorts')" />
+            <input type="text" id="yt_mediaInputDir" style="cursor:pointer;flex:1;" title="Bấm để chọn thư mục trong Finder macOS" placeholder="/Users/phantienduy/Desktop/youtube-shorts" />
             <button type="button" class="outline" style="white-space:nowrap;" onclick="pickFolderForInput('yt_mediaInputDir', 'Chọn thư mục chứa video YouTube Shorts')">Chọn thư mục...</button>
           </div>
         </div>
@@ -770,8 +786,22 @@
         <button type="button" class="success" id="tc_btnRealRun" onclick="triggerTcRun(false)">Bắt đầu đi comment dạo</button>
         <button type="button" class="outline" style="color:var(--danger);border-color:var(--danger);" onclick="stopTcRun()">Dừng khẩn cấp</button>
         <button type="button" class="outline" onclick="loadTcState()">Làm mới</button>
+        <button type="button" class="outline" id="tc_btnRelogin" style="border-color:#2563eb;color:#2563eb;" onclick="openTcThreadsLogin(this)">Đăng nhập lại Threads</button>
       </div>
       <div id="tc_errorBox" style="display:none;margin-top:8px;padding:8px 12px;border-radius:6px;background:#fee2e2;color:#991b1b;font-size:13px;"></div>
+      <div id="tc_liveStatusBox" style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:#f9fafb;font-size:13px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+          <div>
+            <span id="tc_liveBadge" style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#e5e7eb;color:#374151;">Rảnh</span>
+            <strong id="tc_liveAction" style="margin-left:6px;">Sẵn sàng</strong>
+          </div>
+          <div style="font-size:12px;color:var(--muted);">
+            <span id="tc_liveSource"></span>
+            <span id="tc_liveTime" style="margin-left:8px;"></span>
+          </div>
+        </div>
+        <div id="tc_liveRecent" style="margin-top:6px;font-size:12px;color:#4b5563;line-height:1.45;"></div>
+      </div>
       <div class="row-actions" style="margin-top:12px;">
         <button type="button" class="primary" onclick="saveQueueChanges()">Lưu toàn bộ thay đổi danh sách</button>
       </div>
@@ -906,6 +936,7 @@
 
     function renderQueue() {
       const tbody = document.getElementById('queueBody');
+      tbody.oninput = () => { window.shopeeQueueDirty = true; };
       tbody.innerHTML = '';
       state.queue.forEach((job, idx) => {
         const tr = document.createElement('tr');
@@ -915,7 +946,7 @@
           <td><strong>${escapeHtml(job.fileName)}</strong></td>
           <td><textarea class="job-caption">${escapeHtml(job.caption)}</textarea></td>
           <td><input type="text" class="job-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
-          <td>${escapeHtml((job.fixedProducts || []).join(', '))}</td>
+          <td><textarea class="job-product" rows="2" style="min-width:200px;">${escapeHtml((job.fixedProducts && job.fixedProducts.length ? job.fixedProducts : fixedProducts).join(', '))}</textarea></td>
           <td>
             <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
             ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
@@ -936,10 +967,47 @@
         .join('');
     }
 
+    function renderShopeeLiveStatus(live) {
+      const box = document.getElementById('shopee_liveStatusBox');
+      if (!box) return;
+      const st = live || {};
+      const stateMap = {
+        idle: { label: 'Rảnh', bg: '#e5e7eb', color: '#374151' },
+        running: { label: 'Đang chạy', bg: '#dcfce7', color: '#166534' },
+        waiting: { label: 'Đang chờ', bg: '#fef9c3', color: '#854d0e' },
+        stopping: { label: 'Đang dừng', bg: '#ffedd5', color: '#9a3412' },
+        error: { label: 'Lỗi', bg: '#fee2e2', color: '#991b1b' }
+      };
+      const meta = stateMap[st.state] || stateMap.idle;
+      const badgeEl = document.getElementById('shopee_liveBadge');
+      if (badgeEl) {
+        badgeEl.textContent = meta.label;
+        badgeEl.style.background = meta.bg;
+        badgeEl.style.color = meta.color;
+      }
+      const actionEl = document.getElementById('shopee_liveAction');
+      if (actionEl) actionEl.textContent = st.action || 'Sẵn sàng';
+      const metaEl = document.getElementById('shopee_liveMeta');
+      if (metaEl) {
+        const parts = [];
+        if (st.currentVideo) parts.push('Video: ' + st.currentVideo);
+        if (st.productName) parts.push('SP: ' + st.productName);
+        metaEl.textContent = parts.join(' | ');
+      }
+      const timeEl = document.getElementById('shopee_liveTime');
+      if (timeEl) timeEl.textContent = st.updatedAt ? ('Cập nhật: ' + st.updatedAt.slice(11, 19)) : '';
+      const recentEl = document.getElementById('shopee_liveRecent');
+      if (recentEl) {
+        const items = Array.isArray(st.recent) ? st.recent.slice(0, 5) : [];
+        recentEl.innerHTML = items.map(r => '<div>• [' + r.time + '] ' + String(r.text || '').replace(/</g, '&lt;') + '</div>').join('');
+      }
+    }
+
     function renderWorkerState() {
       const ws = state.workerState || {};
       const btnDry = document.getElementById('btnDryRun');
       const btnReal = document.getElementById('btnRealRun');
+      renderShopeeLiveStatus(state.liveStatus);
       if (Array.isArray(state.runningChannels)) {
         renderGlobalHeaderBadge(state.runningChannels);
       }
@@ -1010,7 +1078,8 @@
         fixedProducts = Array.isArray(c.fixedProducts) ? [...c.fixedProducts] : [];
         renderProducts();
       }
-      renderQueue();
+      const isEditingShopee = Boolean(document.activeElement && document.activeElement.closest('#queueBody'));
+      if (!isEditingShopee && !window.shopeeQueueDirty) renderQueue();
       renderScreenshots();
       renderWorkerState();
     }
@@ -1151,6 +1220,28 @@
       return candidate.join(' ');
     }
 
+    function applyBulkShopeeProducts() {
+      if (!Array.isArray(fixedProducts) || fixedProducts.length === 0) {
+        return showToast('Vui lòng thêm ít nhất 1 sản phẩm vào danh sách fixedProducts trước.');
+      }
+      const joined = fixedProducts.join(', ');
+      let count = 0;
+      document.querySelectorAll('#queueBody tr').forEach((tr) => {
+        const status = tr.querySelector('.badge')?.textContent?.trim();
+        if (status === 'PENDING') {
+          const prodEl = tr.querySelector('.job-product');
+          if (prodEl) {
+            prodEl.value = joined;
+            prodEl.dispatchEvent(new Event('input', { bubbles: true }));
+            prodEl.dispatchEvent(new Event('change', { bubbles: true }));
+            count += 1;
+          }
+        }
+      });
+      window.shopeeQueueDirty = true;
+      showToast(`Đã áp dụng sản phẩm cho ${count} video PENDING. Nhớ bấm "Lưu toàn bộ thay đổi danh sách".`);
+    }
+
     function applyBulkCaption() {
       const titleTpl = document.getElementById('bulkCaptionInput').value.trim();
       const rawHashtags = document.getElementById('bulkHashtagInput').value.trim();
@@ -1194,7 +1285,7 @@
         id: tr.dataset.jobId,
         caption: tr.querySelector('.job-caption').value,
         scheduledAt: tr.querySelector('.job-schedule').value.trim(),
-        fixedProducts
+        fixedProducts: (tr.querySelector('.job-product') ? tr.querySelector('.job-product').value.split(',').map((s) => s.trim()).filter(Boolean) : [])
       }));
       const res = await fetch('/api/queue', {
         method: 'POST',
@@ -1203,6 +1294,7 @@
       });
       const data = await res.json();
       if (!res.ok) return showToast(`Lỗi lưu danh sách: ${data.error}`);
+      window.shopeeQueueDirty = false;
       showToast('Đã lưu toàn bộ thay đổi vào data/queue.json.');
       await loadState();
     }
@@ -1284,9 +1376,6 @@
     }
 
     function switchTab(tab) {
-      try {
-        localStorage.setItem('jun_dashboard_active_tab', tab);
-      } catch (_) {}
       document.getElementById('tab-shopee').style.display = tab === 'shopee' ? 'grid' : 'none';
       document.getElementById('tab-threads').style.display = tab === 'threads' ? 'grid' : 'none';
       document.getElementById('tab-facebook').style.display = tab === 'facebook' ? 'grid' : 'none';
@@ -1308,17 +1397,6 @@
       if (tab === 'threads-comment') loadTcState();
       if (tab === 'chiaki') loadChiakiState();
     }
-
-    (function restoreSavedTab() {
-      const validTabs = ['shopee', 'threads', 'facebook', 'instagram', 'youtube', 'threads-comment', 'chiaki'];
-      let savedTab = '';
-      try {
-        savedTab = localStorage.getItem('jun_dashboard_active_tab') || '';
-      } catch (_) {}
-      if (savedTab && validTabs.includes(savedTab) && document.getElementById('tab-' + savedTab)) {
-        switchTab(savedTab);
-      }
-    })();
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
     let threadsPollTimer = null;
@@ -1367,15 +1445,22 @@
       }
     }
 
-    async function openThreadsLogin() {
+    async function openThreadsLogin(btnEl) {
+      if (btnEl) btnEl.disabled = true;
       try {
         const res = await fetch('/api/threads/relogin', { method: 'POST' });
         const data = await res.json();
         if (!res.ok) return alert(data.error || 'Không thể mở cửa sổ đăng nhập Threads');
-        alert(data.message || 'Đã mở cửa sổ Google Chrome để đăng nhập Threads.');
+        alert(data.message || 'Đã mở cửa sổ Google Chrome trên PC để đăng nhập Threads.');
       } catch (err) {
         alert('Lỗi mở đăng nhập Threads: ' + err.message);
+      } finally {
+        if (btnEl) btnEl.disabled = false;
       }
+    }
+
+    async function openTcThreadsLogin(btnEl) {
+      return openThreadsLogin(btnEl);
     }
 
     async function loadThreadsState() {
@@ -2154,11 +2239,11 @@
 
     function normalizeTcCards(rawList) {
       if (!Array.isArray(rawList) || rawList.length === 0) {
-        return [{ id: 'tpl_1', text: '', mediaList: [] }];
+        return [{ id: 'tpl_1', enabled: true, text: '', mediaList: [] }];
       }
       return rawList.map((item, idx) => {
         if (typeof item === 'string') {
-          return { id: `tpl_${idx + 1}`, text: item, mediaList: [] };
+          return { id: `tpl_${idx + 1}`, enabled: true, text: item, mediaList: [] };
         }
         let mediaList = [];
         if (Array.isArray(item?.mediaList)) {
@@ -2178,6 +2263,7 @@
         }
         return {
           id: item?.id || `tpl_${idx + 1}`,
+          enabled: item?.enabled !== false,
           text: String(item?.text || ''),
           mediaList
         };
@@ -2189,8 +2275,11 @@
       if (!container) return;
       container.innerHTML = '';
       tcCards.forEach((card, idx) => {
+        const isEnabled = card.enabled !== false;
         const div = document.createElement('div');
-        div.style.cssText = 'border:1px solid #d1d5db;border-radius:12px;padding:14px;background:#fff;';
+        div.style.cssText = isEnabled
+          ? 'border:1px solid #d1d5db;border-radius:12px;padding:14px;background:#fff;transition:opacity 0.15s ease;'
+          : 'border:1px solid #e5e7eb;border-radius:12px;padding:14px;background:#f9fafb;opacity:0.58;transition:opacity 0.15s ease;';
         const list = Array.isArray(card.mediaList) ? card.mediaList : [];
         let mediaHtml = '';
         if (list.length > 0) {
@@ -2209,8 +2298,14 @@
         }
         const countBadge = list.length > 0 ? `<span style="font-size:12px;color:var(--muted);font-weight:600;">${list.length}/10 file</span>` : '';
         div.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <strong style="font-size:14px;">Mẫu #${idx + 1}</strong>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <strong style="font-size:14px;">Mẫu #${idx + 1}</strong>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:500;color:${isEnabled ? '#111827' : '#6b7280'};">
+                <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="toggleTcCardEnabled(${idx}, this.checked)" />
+                <span>Cho phép xoay vòng</span>
+              </label>
+            </div>
             ${idx > 0 ? `<button type="button" class="outline" style="color:#dc2626;padding:4px 10px;font-size:12px;" onclick="removeTcCard(${idx})">Xóa mẫu</button>` : ''}
           </div>
           <textarea rows="3" placeholder="Viết câu trả lời... (nhấn Enter xuống dòng, hỗ trợ {A|B|C} và @username)" oninput="tcCards[${idx}].text = this.value" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:8px;padding:10px;font-family:inherit;resize:vertical;">${escapeHtml(card.text)}</textarea>
@@ -2229,8 +2324,14 @@
       });
     }
 
+    function toggleTcCardEnabled(idx, checked) {
+      if (!tcCards[idx]) return;
+      tcCards[idx].enabled = Boolean(checked);
+      renderTcCards();
+    }
+
     function addTcCard() {
-      tcCards.push({ id: `tpl_${Date.now()}`, text: '', mediaList: [] });
+      tcCards.push({ id: `tpl_${Date.now()}`, enabled: true, text: '', mediaList: [] });
       renderTcCards();
     }
 
@@ -2313,6 +2414,37 @@
       if (el) el.textContent = `=> "${tpl.trim()}"`;
     }
 
+    function renderTcLiveStatus(live) {
+      const box = document.getElementById('tc_liveStatusBox');
+      if (!box) return;
+      const st = live || {};
+      const stateMap = {
+        idle: { label: 'Rảnh', bg: '#e5e7eb', color: '#374151' },
+        running: { label: 'Đang chạy', bg: '#dcfce7', color: '#166534' },
+        waiting: { label: 'Đang chờ', bg: '#fef9c3', color: '#854d0e' },
+        stopping: { label: 'Đang dừng', bg: '#ffedd5', color: '#9a3412' },
+        error: { label: 'Lỗi', bg: '#fee2e2', color: '#991b1b' }
+      };
+      const meta = stateMap[st.state] || stateMap.idle;
+      const badgeEl = document.getElementById('tc_liveBadge');
+      if (badgeEl) {
+        badgeEl.textContent = meta.label;
+        badgeEl.style.background = meta.bg;
+        badgeEl.style.color = meta.color;
+      }
+      const actionEl = document.getElementById('tc_liveAction');
+      if (actionEl) actionEl.textContent = st.action || 'Sẵn sàng';
+      const srcEl = document.getElementById('tc_liveSource');
+      if (srcEl) srcEl.textContent = st.source ? ('Nguồn: ' + st.source) : '';
+      const timeEl = document.getElementById('tc_liveTime');
+      if (timeEl) timeEl.textContent = st.updatedAt ? ('Cập nhật: ' + st.updatedAt.slice(11, 19)) : '';
+      const recentEl = document.getElementById('tc_liveRecent');
+      if (recentEl) {
+        const items = Array.isArray(st.recent) ? st.recent.slice(0, 5) : [];
+        recentEl.innerHTML = items.map(r => '<div>• [' + r.time + '] ' + String(r.text || '').replace(/</g, '&lt;') + '</div>').join('');
+      }
+    }
+
     async function loadTcState(options = {}) {
       const preserveForm = Boolean(options && options.preserveForm);
       const errBox = document.getElementById('tc_errorBox');
@@ -2339,6 +2471,7 @@
         }
         return;
       }
+      renderTcLiveStatus(tcState.liveStatus);
       const c = tcState.config || {};
       if (!preserveForm) {
         document.getElementById('tc_keywords').value = (c.keywords || []).join('\n');
@@ -2419,6 +2552,7 @@
         aiTargetPrompt: document.getElementById('tc_aiTargetPrompt').value.trim(),
         commentTemplates: tcCards.map((c, idx) => ({
           id: c.id || `tpl_${idx + 1}`,
+          enabled: c.enabled !== false,
           text: String(c.text || ''),
           mediaList: Array.isArray(c.mediaList) ? c.mediaList : []
         }))
@@ -2474,30 +2608,89 @@
       }
     }
 
+    let wfpTargetInputId = null;
+    let wfpState = { currentPath: '', parentPath: null, roots: [] };
+
     async function pickFolderForInput(inputId, promptText) {
-      const input = document.getElementById(inputId);
-      if (!input) return;
+      wfpTargetInputId = inputId;
+      document.getElementById('wfp_title').textContent = promptText || 'Chọn thư mục video trên Server';
+      document.getElementById('webFolderPickerModal').style.display = 'flex';
+      const curVal = (document.getElementById(inputId)?.value || '').trim();
+      await wfpLoad(curVal && !curVal.startsWith('./') && !curVal.startsWith('/Users/') ? curVal : '');
+    }
+
+    function closeWebFolderPicker() {
+      document.getElementById('webFolderPickerModal').style.display = 'none';
+      wfpTargetInputId = null;
+    }
+
+    async function wfpLoad(targetPath) {
+      const listEl = document.getElementById('wfp_list');
+      listEl.innerHTML = '<div style="color:#6b7280;font-size:13px;">Đang tải...</div>';
       try {
-        const res = await fetch('/api/pick-folder', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            defaultPath: input.value.trim(),
-            prompt: promptText || 'Chọn thư mục chứa media'
-          })
-        });
+        const url = '/api/browse-folders' + (targetPath ? '?path=' + encodeURIComponent(targetPath) : '');
+        const res = await fetch(url);
         const data = await res.json();
-        if (!res.ok) {
-          showToast(data.error || 'Không thể mở hộp thoại Finder');
+        if (!res.ok || !data.ok) {
+          if (targetPath) return wfpLoad('');
+          listEl.innerHTML = '<div style="color:#b91c1c;">' + (data.error || 'Lỗi đọc thư mục') + '</div>';
           return;
         }
-        if (data.canceled || !data.ok || !data.path) return;
-        input.value = data.path;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      } catch (err) {
-        showToast('Lỗi kết nối khi mở Finder: ' + err.message);
+        wfpState = data;
+        document.getElementById('wfp_currentPath').value = data.currentPath || '';
+        document.getElementById('wfp_upBtn').disabled = data.parentPath === null;
+
+        const escAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const rootsEl = document.getElementById('wfp_roots');
+        if (!rootsEl.dataset.bound) {
+          rootsEl.addEventListener('click', (ev) => {
+            const btn = ev.target.closest('[data-path]');
+            if (btn) wfpLoad(btn.getAttribute('data-path'));
+          });
+          rootsEl.dataset.bound = '1';
+        }
+        rootsEl.innerHTML = (data.roots || []).map(r =>
+          '<button type="button" class="outline" data-path="' + escAttr(r) + '" style="padding:2px 8px;font-size:12px;">' + escAttr(r) + '</button>'
+        ).join('');
+
+        if (!listEl.dataset.bound) {
+          listEl.addEventListener('click', (ev) => {
+            const row = ev.target.closest('[data-path]');
+            if (row) wfpLoad(row.getAttribute('data-path'));
+          });
+          listEl.dataset.bound = '1';
+        }
+
+        if (!data.folders || data.folders.length === 0) {
+          listEl.innerHTML = '<div style="color:#6b7280;font-size:13px;">Không có thư mục con.</div>';
+          return;
+        }
+        listEl.innerHTML = data.folders.map(f =>
+          '<div data-path="' + escAttr(f.path) + '" style="padding:8px 10px;border-bottom:1px solid #f3f4f6;cursor:pointer;display:flex;justify-content:space-between;align-items:center;">' +
+            '<span>📁 ' + escAttr(f.name) + '</span>' +
+            '<span style="font-size:12px;color:' + (f.videoCount > 0 ? '#059669' : '#9ca3af') + ';font-weight:600;">' + f.videoCount + ' video</span>' +
+          '</div>'
+        ).join('');
+      } catch (e) {
+        listEl.innerHTML = '<div style="color:#b91c1c;">Lỗi kết nối: ' + e.message + '</div>';
       }
+    }
+
+    function wfpGoParent() {
+      if (wfpState.parentPath !== null) {
+        wfpLoad(wfpState.parentPath);
+      }
+    }
+
+    function wfpConfirm() {
+      const val = document.getElementById('wfp_currentPath').value.trim();
+      if (!val) return alert('Vui lòng mở vào một thư mục cụ thể.');
+      if (wfpTargetInputId && document.getElementById(wfpTargetInputId)) {
+        const el = document.getElementById(wfpTargetInputId);
+        el.value = val;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      closeWebFolderPicker();
     }
 
     loadState();
@@ -2728,10 +2921,7 @@
     }
 
     async function ckPickFolder() {
-      const res = await fetch('/api/pick-folder', { method: 'POST' }).then(r => r.json());
-      if (res && res.path) {
-        document.getElementById('ck_videoDir').value = res.path;
-      }
+      await pickFolderForInput('ck_videoDir', 'Chọn thư mục Video Chiaki trên Server');
     }
 
     async function ckSaveAndScan() {
@@ -2844,5 +3034,28 @@
       loadChiakiState();
     }
   </script>
+
+  <div id="webFolderPickerModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:9999;align-items:center;justify-content:center;padding:16px;">
+    <div style="background:#fff;color:#111827;width:100%;max-width:620px;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,0.3);overflow:hidden;display:flex;flex-direction:column;max-height:85vh;">
+      <div style="padding:14px 18px;border-bottom:1px solid #e5e7eb;display:flex;justify-content:space-between;align-items:center;">
+        <strong id="wfp_title" style="font-size:15px;">Chọn thư mục video trên Server</strong>
+        <button type="button" class="outline" onclick="closeWebFolderPicker()" style="padding:4px 10px;">Đóng</button>
+      </div>
+      <div style="padding:10px 18px;background:#f9fafb;border-bottom:1px solid #e5e7eb;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+        <span style="font-size:12px;color:#6b7280;">Ổ đĩa:</span>
+        <div id="wfp_roots" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      </div>
+      <div style="padding:10px 18px;border-bottom:1px solid #e5e7eb;display:flex;gap:8px;align-items:center;">
+        <button type="button" class="outline" id="wfp_upBtn" onclick="wfpGoParent()" style="padding:4px 10px;">⬆ Thư mục cha</button>
+        <input type="text" id="wfp_currentPath" style="flex:1;font-size:13px;" placeholder="Nhập đường dẫn hoặc chọn bên dưới..." onkeydown="if(event.key==='Enter') wfpLoad(this.value)" />
+        <button type="button" class="outline" onclick="wfpLoad(document.getElementById('wfp_currentPath').value)" style="padding:4px 10px;">Đi tới</button>
+      </div>
+      <div id="wfp_list" style="padding:10px 18px;overflow:auto;flex:1;min-height:220px;"></div>
+      <div style="padding:12px 18px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:8px;background:#f9fafb;">
+        <button type="button" class="outline" onclick="closeWebFolderPicker()">Hủy</button>
+        <button type="button" class="primary" onclick="wfpConfirm()">Chọn thư mục này</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

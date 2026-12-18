@@ -1,5 +1,9 @@
 const fs = require('fs/promises');
+const os = require('os');
 const path = require('path');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 const { ROOT_DIR, toLocalISOString, getMinValidStartTimeMs } = require('./queueManager');
 const {
   loadFacebookConfig,
@@ -41,6 +45,84 @@ async function humanDelay(baseMs = 1200) {
   await new Promise((r) => setTimeout(r, ms));
 }
 
+async function probeFacebookVideo(filePath) {
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-select_streams', 'v:0',
+        '-show_entries', 'stream=width,height,codec_name,pix_fmt,duration:format=duration',
+        '-of', 'json',
+        filePath
+      ],
+      { timeout: 30000, maxBuffer: 4 * 1024 * 1024 }
+    );
+    const parsed = JSON.parse(stdout || '{}');
+    const stream = Array.isArray(parsed.streams) ? parsed.streams[0] : null;
+    if (!stream) {
+      return { ok: false, reason: 'Khong tim thay video stream trong file' };
+    }
+    const width = Number(stream.width);
+    const height = Number(stream.height);
+    const codec = String(stream.codec_name || '').toLowerCase();
+    const pixFmt = String(stream.pix_fmt || '').toLowerCase();
+    const duration = Number(stream.duration || parsed.format?.duration);
+
+    const reasons = [];
+    if (codec !== 'h264') reasons.push(`codec=${codec || 'unknown'}`);
+    if (pixFmt !== 'yuv420p') reasons.push(`pix_fmt=${pixFmt || 'unknown'}`);
+    if (!Number.isFinite(width) || width <= 0) reasons.push(`width=${stream.width}`);
+    if (!Number.isFinite(height) || height < 720) reasons.push(`height=${stream.height}(<720)`);
+    if (!Number.isFinite(duration) || duration <= 0) reasons.push(`duration=${stream.duration || parsed.format?.duration}`);
+
+    if (reasons.length === 0) {
+      return { ok: true, width, height, codec, pixFmt, duration };
+    }
+    return { ok: false, reason: reasons.join(', '), width, height, codec, pixFmt, duration };
+  } catch (err) {
+    const detail = String(err.stderr || err.message || '').trim().split(/\r?\n/).slice(-2).join(' | ');
+    if (/^E:\\/i.test(filePath) && /No such file|I\/O error|Invalid argument|Permission denied|timed out|ETIMEDOUT/i.test(detail)) {
+      throw new Error(`FB_VIDEO_PROBE_ERROR: Khong doc duoc file tren Google Drive (${filePath}) - co the file chua tai kip ve may. Chi tiet: ${detail}`);
+    }
+    return { ok: false, reason: `ffprobe loi: ${detail || 'khong ro'}` };
+  }
+}
+
+async function normalizeFacebookVideo(filePath) {
+  const tmpPath = path.join(os.tmpdir(), `fb-reels-norm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`);
+  const args = [
+    '-y',
+    '-i', filePath,
+    '-map', '0:v:0',
+    '-map', '0:a?',
+    '-vf', 'scale=if(lt(ih,720),trunc(iw*720/ih/2)*2,trunc(iw/2)*2):if(lt(ih,720),720,trunc(ih/2)*2)',
+    '-c:v', 'libx264',
+    '-preset', 'fast',
+    '-crf', '23',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac',
+    '-b:a', '128k',
+    '-movflags', '+faststart',
+    tmpPath
+  ];
+  try {
+    await execFileAsync('ffmpeg', args, { timeout: 300000, maxBuffer: 8 * 1024 * 1024 });
+    const stat = await fs.stat(tmpPath);
+    if (!stat || stat.size <= 0) {
+      throw new Error('File tam sau khi convert co dung luong 0 byte');
+    }
+    return { tmpPath, sizeBytes: stat.size };
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {});
+    const detail = String(err.stderr || err.message || '').trim().split(/\r?\n/).slice(-3).join(' | ');
+    if (/^E:\\/i.test(filePath) && /No such file|I\/O error|Invalid argument|Permission denied|timed out|ETIMEDOUT/i.test(detail)) {
+      throw new Error(`FB_VIDEO_NORMALIZE_ERROR: Khong doc duoc file video tren o Google Drive (${filePath}) - co the file chua tai kip ve may. Chi tiet: ${detail}`);
+    }
+    throw new Error(`FB_VIDEO_NORMALIZE_ERROR: Loi chuan hoa video bang ffmpeg cho ${path.basename(filePath)}: ${detail}`);
+  }
+}
+
 async function processSingleFacebookPost(context, job, cfg, options = {}) {
   const dryRun = Boolean(options.dryRun);
   const uploadTimeoutMs = Number(cfg.uploadTimeoutMs) || 180000;
@@ -48,6 +130,7 @@ async function processSingleFacebookPost(context, job, cfg, options = {}) {
   const targetUrl = (cfg.facebookUrl || 'https://www.facebook.com/post/create').trim();
 
   let page = null;
+  let normalizedTempPath = null;
   try {
     page = await context.newPage();
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
@@ -62,7 +145,27 @@ async function processSingleFacebookPost(context, job, cfg, options = {}) {
     await fileInput.waitFor({ state: 'attached', timeout: 20000 }).catch(() => {
       throw new Error('KHONG_TIM_THAY_INPUT_FACEBOOK: Khong thay input[type="file"] tren trang tao bai.');
     });
-    await fileInput.setInputFiles(job.filePath);
+    const probe = await probeFacebookVideo(job.filePath);
+    let uploadFilePath = job.filePath;
+    if (probe.ok) {
+      await writeLog(
+        'INFO',
+        `[Facebook] Video ${job.fileName} dat chuan (${probe.codec}, ${probe.pixFmt}, ${probe.width}x${probe.height}, ${probe.duration.toFixed(1)}s) -> upload thang file goc.`
+      );
+    } else {
+      await writeLog(
+        'WARN',
+        `[Facebook] Video ${job.fileName} can chuan hoa (${probe.reason}) -> dang convert bang ffmpeg sang file tam...`
+      );
+      const norm = await normalizeFacebookVideo(job.filePath);
+      normalizedTempPath = norm.tmpPath;
+      uploadFilePath = normalizedTempPath;
+      await writeLog(
+        'INFO',
+        `[Facebook] Da convert xong file tam ${path.basename(normalizedTempPath)} (${(norm.sizeBytes / 1024 / 1024).toFixed(2)} MB).`
+      );
+    }
+    await fileInput.setInputFiles(uploadFilePath);
     await writeLog('INFO', `[Facebook] Da chon video ${job.fileName}, dang cho tai len...`);
 
     // Cho textbox mo ta thuoc phim hien thi
@@ -224,21 +327,152 @@ async function processSingleFacebookPost(context, job, cfg, options = {}) {
         await writeLog('WARN', `[Facebook] Lich hen ${job.fileName} qua gan/qua khu, tu dong nang len ${effectiveIso}.`);
       }
 
-      const scheduleBtn = page
+      const directScheduleBtn = page
         .locator('[role="button"]')
         .filter({ hasText: /^Lên lịch$/i })
         .or(page.locator('[role="button"][aria-label="Lên lịch đăng bài"]'))
         .first();
-      await scheduleBtn.waitFor({ state: 'visible', timeout: 15000 });
-      await scheduleBtn.click();
+      const dotsBtn = page
+        .locator(
+          '[role="button"][aria-label="Lựa chọn khác cho bài viết"], [role="button"][aria-haspopup="menu"][aria-label*="Lựa chọn khác"], [role="button"][aria-haspopup="menu"][aria-label*="More options"]'
+        )
+        .first();
+
+      await directScheduleBtn.or(dotsBtn).first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => {
+        throw new Error('FB_SCHEDULE_UI_ERROR: Khong tim thay nut "Len lich" truc tiep hoac nut ba cham "Lua chon khac cho bai viet".');
+      });
+
+      let scheduleLayout = '';
+      if (await directScheduleBtn.isVisible().catch(() => false)) {
+        scheduleLayout = 'truc tiep';
+        await directScheduleBtn.click();
+        await writeLog('INFO', '[Facebook] Da bam nut "Len lich" truc tiep.');
+      } else {
+        scheduleLayout = 'menu 3 cham';
+        await dotsBtn.click();
+        await writeLog('INFO', '[Facebook] Da mo menu tuy chon (...).');
+        await humanDelay(600);
+
+        const schedMenuItem = page
+          .locator('[role="menuitem"], [role="menuitemradio"], [role="button"]')
+          .filter({ hasText: /Lên lịch đăng bài|Schedule post/i })
+          .first();
+        await schedMenuItem.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {
+          throw new Error('FB_SCHEDULE_UI_ERROR: Khong tim thay muc "Lên lịch đăng bài" trong menu ba cham.');
+        });
+        await schedMenuItem.click();
+        await writeLog('INFO', '[Facebook] Da chon "Len lich dang bai".');
+      }
       await humanDelay(800);
 
-      const scheduleDialog = page.locator('[role="dialog"][aria-label="Lựa chọn lịch đăng"]').last();
-      await scheduleDialog.waitFor({ state: 'visible', timeout: 10000 });
+      const scheduleHeader = page.locator('[role="dialog"][aria-label="Lựa chọn lịch đăng"]').last();
+      await scheduleHeader.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {
+        throw new Error('FB_SCHEDULE_UI_ERROR: Khong thay hop thoai "Lua chon lich dang" hien thi.');
+      });
 
-      const doneBtn = page.locator('[role="button"][aria-label="Xong"]').last();
+      // Header [role="dialog"][aria-label="Lựa chọn lịch đăng"] chi chua tieu de + nut dong;
+      // toan bo radio, combobox Ngay/Gio va nut Xong nam trong container cha (parentElement).
+      let modalRoot = scheduleHeader.locator('..');
+      await modalRoot.locator('input[role="combobox"], input[type="radio"]').first().waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+      let hasModalControls = (await modalRoot.locator('input[role="combobox"]').count()) >= 2;
+      if (!hasModalControls) {
+        const grandParent = scheduleHeader.locator('../..');
+        const gpCombos = await grandParent.locator('input[role="combobox"]').count();
+        const gpHasNavbarSearch = (await grandParent.locator('input[aria-label="Tìm kiếm trên Facebook"]').count()) > 0;
+        if (gpCombos >= 2 && !gpHasNavbarSearch) {
+          modalRoot = grandParent;
+          hasModalControls = true;
+        }
+      }
+      if (!hasModalControls) {
+        throw new Error('FB_SCHEDULE_UI_ERROR: Khong tim thay vung chua o Ngay/Gio (combobox) ben trong container cha cua hop thoai "Lua chon lich dang".');
+      }
+      await writeLog('INFO', `[Facebook] Da xac dinh container modal "Lua chon lich dang" (layout: ${scheduleLayout}).`);
+
+      // Chon radio SCHEDULE_FOR_LATER neu chua duoc chon
+      const schedRadio = modalRoot.locator('input[type="radio"][value="SCHEDULE_FOR_LATER"]').first();
+      if ((await schedRadio.count()) > 0) {
+        let isChecked = await schedRadio.isChecked().catch(() => false);
+        if (!isChecked) {
+          await schedRadio.click({ force: true });
+          await humanDelay(400);
+          isChecked = await schedRadio.isChecked().catch(() => false);
+          if (!isChecked) {
+            await schedRadio.locator('..').click({ force: true }).catch(() => {});
+            await humanDelay(400);
+            isChecked = await schedRadio.isChecked().catch(() => false);
+          }
+        }
+        await writeLog('INFO', `[Facebook] Radio SCHEDULE_FOR_LATER checked=${isChecked}.`);
+        if (!isChecked) {
+          throw new Error('FB_SCHEDULE_UI_ERROR: Khong the tich chon radio SCHEDULE_FOR_LATER trong hop thoai len lich.');
+        }
+      }
+
+      // Dien Ngay va Gio vao 2 o input[role="combobox"] ben trong modalRoot
+      const combos = modalRoot.locator('input[role="combobox"]');
+      const comboCount = await combos.count();
+      if (comboCount < 2) {
+        throw new Error(`FB_SCHEDULE_UI_ERROR: Chi tim thay ${comboCount} combobox trong hop thoai len lich (can 2 o Ngay va Gio).`);
+      }
+      const dateInput = combos.nth(0);
+      const timeInput = combos.nth(1);
+      const currentDateVal = await dateInput.inputValue().catch(() => '');
+
+      const targetDate = new Date(effectiveIso);
+      if (Number.isNaN(targetDate.getTime())) {
+        throw new Error(`FB_SCHEDULE_UI_ERROR: Thoi gian hen dang khong hop le: ${effectiveIso}`);
+      }
+      const ddNum = targetDate.getDate();
+      const ddPad = String(ddNum).padStart(2, '0');
+      const mmNum = targetDate.getMonth() + 1;
+      const mmPad = String(mmNum).padStart(2, '0');
+      const yyyy = targetDate.getFullYear();
+
+      let targetDateStr = `${ddPad} Tháng ${mmNum}, ${yyyy}`;
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(currentDateVal.trim())) {
+        targetDateStr = `${ddPad}/${mmPad}/${yyyy}`;
+      } else if (/Tháng/i.test(currentDateVal)) {
+        const usePad = /^\d{2}\s/.test(currentDateVal.trim());
+        targetDateStr = `${usePad ? ddPad : ddNum} Tháng ${mmNum}, ${yyyy}`;
+      }
+      const targetTimeStr = `${String(targetDate.getHours()).padStart(2, '0')}:${String(targetDate.getMinutes()).padStart(2, '0')}`;
+
+      await dateInput.click({ force: true });
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.type(targetDateStr, { delay: 30 });
+      await page.keyboard.press('Enter');
+      await humanDelay(400);
+      const actualDateVal = await dateInput.inputValue().catch(() => '');
+
+      await timeInput.click({ force: true });
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.type(targetTimeStr, { delay: 30 });
+      await page.keyboard.press('Enter');
+      await humanDelay(400);
+      const actualTimeVal = await timeInput.inputValue().catch(() => '');
+
+      await writeLog('INFO', `[Facebook] Da dien lich hen: Ngay="${targetDateStr}" (doc lai: "${actualDateVal}"), Gio="${targetTimeStr}" (doc lai: "${actualTimeVal}").`);
+
+      const doneBtn = modalRoot.locator('[role="button"][aria-label="Xong"]').last();
+      await doneBtn.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {
+        throw new Error('FB_SCHEDULE_UI_ERROR: Khong tim thay nut "Xong" trong hop thoai len lich.');
+      });
+      const doneDisabled = await doneBtn.getAttribute('aria-disabled').catch(() => null);
+      if (doneDisabled === 'true') {
+        const errText = await modalRoot.locator('[role="alert"]').first().innerText().catch(() => '');
+        throw new Error(`FB_SCHEDULE_UI_ERROR: Nut "Xong" bi vo hieu hoa sau khi dien ngay/gio (${actualDateVal} ${actualTimeVal}). ${errText}`.trim());
+      }
       await doneBtn.click();
-      await scheduleDialog.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+      await writeLog('INFO', '[Facebook] Da bam nut "Xong" trong hop thoai len lich.');
+
+      await scheduleHeader.waitFor({ state: 'hidden', timeout: 8000 }).catch(async () => {
+        const errText = await modalRoot.locator('[role="alert"]').first().innerText().catch(() => '');
+        throw new Error(`FB_SCHEDULE_UI_ERROR: Hop thoai "Lua chon lich dang" khong dong sau khi bam "Xong" (co the thoi gian khong hop le). ${errText}`.trim());
+      });
+      await writeLog('INFO', '[Facebook] Hop thoai "Lua chon lich dang" da dong hoan toan.');
       await humanDelay(actionDelayMs);
     }
 
@@ -277,6 +511,10 @@ async function processSingleFacebookPost(context, job, cfg, options = {}) {
     }
     throw err;
   } finally {
+    if (normalizedTempPath) {
+      await fs.unlink(normalizedTempPath).catch(() => {});
+      await writeLog('INFO', `[Facebook] Da xoa file video tam: ${normalizedTempPath}`).catch(() => {});
+    }
     if (page && !page.isClosed()) {
       await page.close().catch(() => {});
     }

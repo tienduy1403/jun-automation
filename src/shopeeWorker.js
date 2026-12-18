@@ -19,9 +19,34 @@ const CIRCUIT_BREAKER_THRESHOLD = 2;
 
 let stopRequested = false;
 let activeBrowserContext = null;
+let shopeeLiveStatus = {
+  state: 'idle',
+  action: 'Sẵn sàng',
+  currentVideo: '',
+  productName: '',
+  updatedAt: null,
+  recent: []
+};
+
+function updateShopeeLiveStatus(patch = {}, recentText = null) {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  Object.assign(shopeeLiveStatus, patch, { updatedAt: toLocalISOString(now) });
+  if (recentText) {
+    shopeeLiveStatus.recent.unshift({ time: hh + ':' + mm + ':' + ss, text: String(recentText) });
+    if (shopeeLiveStatus.recent.length > 6) shopeeLiveStatus.recent.length = 6;
+  }
+}
+
+function getShopeeLiveStatus() {
+  return { ...shopeeLiveStatus, recent: [...shopeeLiveStatus.recent] };
+}
 
 async function requestStopShopee(force = false) {
   stopRequested = true;
+  updateShopeeLiveStatus({ state: 'stopping', action: 'Đang dừng theo yêu cầu...' }, 'Nhận lệnh dừng Shopee Worker');
   if (force && activeBrowserContext) {
     try {
       await activeBrowserContext.close();
@@ -157,6 +182,7 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
       throw new Error('KHONG_TIM_THAY_INPUT_UPLOAD: Khong thay input[type="file"] tren trang.');
     });
 
+    updateShopeeLiveStatus({ state: 'running', action: 'Đang tải video lên Shopee...', currentVideo: job.fileName, productName: products[0] || '' }, 'Tải video: ' + job.fileName);
     await targetFileInput.setInputFiles(job.filePath);
     await writeLog('INFO', `Da chon file ${job.fileName}, dang cho Shopee xu ly/transcode...`);
 
@@ -180,6 +206,7 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
     await submitBtn.waitFor({ state: 'visible', timeout: uploadTimeoutMs });
     await humanDelay(actionDelayMs);
 
+    updateShopeeLiveStatus({ state: 'running', action: 'Đang điền tiêu đề (Caption)...', currentVideo: job.fileName });
     // Buoc 3: Nhap caption
     if (job.caption) {
       await captionLocator.click();
@@ -230,6 +257,7 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
         await modalSearchInput.fill(keyword);
         await modalSearchInput.dispatchEvent('input');
         await modalSearchInput.dispatchEvent('change');
+        updateShopeeLiveStatus({ state: 'running', action: 'Đang tìm sản phẩm để gắn giỏ: ' + keyword, currentVideo: job.fileName, productName: keyword }, 'Tìm SP: ' + keyword);
         await writeLog('INFO', `[SHOPEE-PRODUCT] Da nhap tu khoa vao o tim kiem: "${keyword}"`);
 
         const applyBtn = modal
@@ -672,5 +700,6 @@ module.exports = {
   CIRCUIT_BREAKER_THRESHOLD,
   processSingleVideo,
   runShopeeQueue,
-  requestStopShopee
+  requestStopShopee,
+  getShopeeLiveStatus
 };

@@ -30,10 +30,37 @@ let progressState = {
 function requestStopThreadsComment() {
   stopRequested = true;
   progressState.phase = 'STOPPING';
+  updateLiveStatus({ state: 'stopping', action: 'Đang dừng theo yêu cầu người dùng...' }, 'Nhận lệnh dừng khẩn cấp');
 }
 
 function getCommentWorkerProgress() {
   return { ...progressState };
+}
+
+let liveStatus = {
+  state: 'idle',
+  action: 'Sẵn sàng',
+  source: '',
+  targetAuthor: '',
+  updatedAt: null,
+  recent: []
+};
+
+function updateLiveStatus(patch = {}, recentText = null) {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  const timeStr = hh + ':' + mm + ':' + ss;
+  Object.assign(liveStatus, patch, { updatedAt: toLocalISOString(now) });
+  if (recentText) {
+    liveStatus.recent.unshift({ time: timeStr, text: String(recentText) });
+    if (liveStatus.recent.length > 6) liveStatus.recent.length = 6;
+  }
+}
+
+function getCommentLiveStatus() {
+  return { ...liveStatus, recent: [...liveStatus.recent] };
 }
 
 async function writeLog(level, message) {
@@ -69,6 +96,7 @@ async function waitWithStop(seconds) {
   for (let s = seconds; s > 0; s -= 1) {
     if (stopRequested) break;
     progressState.waitSecondsLeft = s;
+    updateLiveStatus({ state: 'waiting', action: 'Đang nghỉ chờ ' + s + 's trước lượt tiếp theo...' });
     await new Promise((r) => setTimeout(r, 1000));
   }
   progressState.waitSecondsLeft = 0;
@@ -725,13 +753,27 @@ function filterByKeywordsFallback(list, keywords) {
 async function runThreadsAutoComment(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const cfg = await loadCommentConfig();
-  const templates = Array.isArray(cfg.commentTemplates) ? cfg.commentTemplates.filter(Boolean) : [];
+  const allTemplates = Array.isArray(cfg.commentTemplates) ? cfg.commentTemplates.filter(Boolean) : [];
+  const templates = allTemplates.filter((t) => {
+    if (typeof t === 'string') return t.trim().length > 0;
+    if (t.enabled === false) return false;
+    const hasText = String(t.text || '').trim().length > 0;
+    const hasMedia = Array.isArray(t.mediaList)
+      ? t.mediaList.some((m) => m?.mediaPath && fsSync.existsSync(m.mediaPath))
+      : Boolean(t.mediaPath && fsSync.existsSync(t.mediaPath));
+    return hasText || hasMedia;
+  });
   if (templates.length === 0) {
-    throw new Error('THIEU_MAU_COMMENT: Danh sach commentTemplates dang trong.');
+    const msg = 'Chưa có mẫu comment nào được tích chọn xoay vòng. Vui lòng tích ít nhất 1 mẫu và lưu lại.';
+    updateLiveStatus({ state: 'error', action: msg, source: '', targetAuthor: '' }, msg);
+    throw new Error(`CHUA_CHON_MAU_COMMENT: ${msg}`);
   }
+  await writeLog('INFO', `[Auto-Comment] Dang xoay vong ${templates.length}/${allTemplates.length} mau comment duoc tich chon.`);
 
   stopRequested = false;
   progressState = { phase: 'RUNNING', waitSecondsLeft: 0, sessionDone: 0, lastMessage: 'Dang khoi tao...' };
+  liveStatus.recent = [];
+  updateLiveStatus({ state: 'running', action: 'Đang mở Chrome và kiểm tra đăng nhập Threads...', source: '', targetAuthor: '' }, 'Bắt đầu phiên Auto-Comment');
 
   const todayCount = await countTodayComments();
   const maxDay = Number(cfg.maxCommentsPerDay) || 30;
@@ -856,6 +898,8 @@ async function runThreadsAutoComment(options = {}) {
           'INFO',
           `[Auto-Comment] Luot SEARCH tu khoa "${kw}" (loc <= ${maxAgeHours}h, da comment ${succeeded}/${targetCount})...`
         );
+        updateLiveStatus({ state: 'running', action: `Đang tìm từ khóa: ${kw}`, source: `SEARCH:${kw}`, targetAuthor: '' }, `Tìm kiếm từ khóa: ${kw}`
+        );
         addUniqueRound(
           await collectPostsFromPage(navPage, `SEARCH:${kw}`, selfUsername, batchLimit, {
             ...baseFilterCfg,
@@ -875,6 +919,8 @@ async function runThreadsAutoComment(options = {}) {
         await writeLog(
           'INFO',
           `[Auto-Comment] Luot FEED trang chu (${useAi ? 'AI 7-model fallback' : `tu khoa: ${keywords.length || 'tat ca'}`}, da comment ${succeeded}/${targetCount})...`
+        );
+        updateLiveStatus({ state: 'running', action: 'Đang lướt Newsfeed trang chủ...', source: 'FEED', targetAuthor: '' }, 'Lướt Newsfeed trang chủ'
         );
         addUniqueRound(
           await collectPostsFromPage(navPage, 'FEED', selfUsername, batchLimit, {
@@ -926,7 +972,9 @@ async function runThreadsAutoComment(options = {}) {
       await writeLog('INFO', `[Auto-Comment] Micro-batch chot duoc ${microBatch.length} bai, bat dau comment ngay...`);
       for (let i = 0; i < microBatch.length && !stopRequested && succeeded < targetCount; i += 1) {
         const post = microBatch[i];
-        const rawTpl = templates[Math.floor(Math.random() * templates.length)];
+        const chosenTplIdx = Math.floor(Math.random() * templates.length);
+        const rawTpl = templates[chosenTplIdx];
+        await writeLog('INFO', `[Auto-Comment] Chon mau ${rawTpl?.id || ('#' + (chosenTplIdx + 1))} (${chosenTplIdx + 1}/${templates.length} mau dang bat).`);
         const rawText = typeof rawTpl === 'string' ? rawTpl : String(rawTpl?.text || '');
         const commentText = resolveSpinText(rawText);
         const rawMediaList = Array.isArray(rawTpl?.mediaList)
@@ -982,7 +1030,9 @@ async function runThreadsAutoComment(options = {}) {
 
     await navPage.close().catch(() => {});
   } catch (outerErr) {
-    await writeLog('ERROR', `[Auto-Comment] Loi nghiem trong trong phien chay: ${outerErr && outerErr.message ? outerErr.message : outerErr}`);
+    const oMsg = outerErr && outerErr.message ? outerErr.message : String(outerErr);
+    updateLiveStatus({ state: 'error', action: 'Lỗi phiên: ' + oMsg }, 'Lỗi: ' + oMsg);
+    await writeLog('ERROR', `[Auto-Comment] Loi nghiem trong trong phien chay: ${oMsg}`);
     throw outerErr;
   } finally {
     await writeLog('INFO', `[Auto-Comment] Ket thuc phien chay: processed=${processed}, succeeded=${succeeded}, failed=${failed}, circuitBroken=${circuitBroken}`);
@@ -997,5 +1047,6 @@ async function runThreadsAutoComment(options = {}) {
 module.exports = {
   runThreadsAutoComment,
   requestStopThreadsComment,
-  getCommentWorkerProgress
+  getCommentWorkerProgress,
+  getCommentLiveStatus
 };

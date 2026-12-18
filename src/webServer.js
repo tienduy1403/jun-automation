@@ -15,7 +15,7 @@ const {
   reschedulePendingJobs,
   resetFailedToPending
 } = require('./queueManager');
-const { runShopeeQueue, LOGS_DIR, requestStopShopee } = require('./shopeeWorker');
+const { runShopeeQueue, LOGS_DIR, requestStopShopee, getShopeeLiveStatus } = require('./shopeeWorker');
 const { launchShopeePersistentContext } = require('./recordShopee');
 const {
   resolveMediaInputDir,
@@ -75,7 +75,8 @@ const {
 const {
   runThreadsAutoComment,
   requestStopThreadsComment,
-  getCommentWorkerProgress
+  getCommentWorkerProgress,
+  getCommentLiveStatus
 } = require('./threadsCommentWorker');
 const {
   loadChiakiConfig,
@@ -190,11 +191,80 @@ function getRunningChannelsList() {
         readQueue(),
         listRecentScreenshots()
       ]);
-      sendJson(res, 200, { campaign, queue, workerState: channelStates.shopee, shopeeRunning: channelStates.shopee.running, channelStates, runningChannels: getRunningChannelsList(), screenshots });
+      sendJson(res, 200, { campaign, queue, workerState: channelStates.shopee, shopeeRunning: channelStates.shopee.running, channelStates, runningChannels: getRunningChannelsList(), liveStatus: getShopeeLiveStatus(), screenshots });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/browse-folders') {
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const reqPath = (reqUrl.searchParams.get('path') || '').trim();
+      const videoExts = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4v', '.avi']);
+      const skipNames = new Set(['$recycle.bin', 'system volume information', 'recovery', '$winreagent']);
+
+      const getRoots = () => {
+        if (process.platform === 'win32') {
+          const roots = [];
+          for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+            const drv = letter + ':\\';
+            try {
+              if (fsSync.existsSync(drv)) roots.push(drv);
+            } catch (_) {}
+          }
+          return roots;
+        }
+        return ['/'];
+      };
+
+      const countVideosInDir = (dirPath) => {
+        try {
+          const entries = fsSync.readdirSync(dirPath, { withFileTypes: true });
+          let count = 0;
+          for (const e of entries) {
+            if (e.isFile() && videoExts.has(path.extname(e.name).toLowerCase())) {
+              count += 1;
+            }
+          }
+          return count;
+        } catch (_) {
+          return 0;
+        }
+      };
+
+      const roots = getRoots();
+      if (!reqPath) {
+        const folders = roots.map((r) => ({ name: r, path: r, videoCount: countVideosInDir(r) }));
+        sendJson(res, 200, { ok: true, currentPath: '', parentPath: null, roots, folders });
+        return;
+      }
+
+      const resolved = path.resolve(reqPath);
+      if (!fsSync.existsSync(resolved) || !fsSync.statSync(resolved).isDirectory()) {
+        sendJson(res, 400, { ok: false, error: 'Thư mục không tồn tại: ' + resolved });
+        return;
+      }
+
+      const parsed = path.parse(resolved);
+      const isRoot = parsed.root.toLowerCase() === resolved.toLowerCase();
+      const parentPath = isRoot ? '' : path.dirname(resolved);
+      const entries = fsSync.readdirSync(resolved, { withFileTypes: true });
+      const folders = [];
+      for (const e of entries) {
+        if (!e.isDirectory()) continue;
+        const lower = e.name.toLowerCase();
+        if (e.name.startsWith('.') || skipNames.has(lower)) continue;
+        const full = path.join(resolved, e.name);
+        folders.push({ name: e.name, path: full, videoCount: countVideosInDir(full) });
+      }
+      folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      sendJson(res, 200, { ok: true, currentPath: resolved, parentPath, roots, folders });
       return;
     }
 
     if (req.method === 'POST' && urlPath === '/api/pick-folder') {
+      if (process.platform === 'win32') {
+        sendJson(res, 400, { ok: false, code: 'USE_WEB_PICKER', error: 'Trên Windows vui lòng dùng Web Folder Picker.' });
+        return;
+      }
       if (isPickingFolder) {
         sendJson(res, 409, { ok: false, error: 'Đang mở hộp thoại chọn thư mục...' });
         return;
@@ -441,8 +511,8 @@ function getRunningChannelsList() {
     }
 
     if (req.method === 'POST' && urlPath === '/api/threads/relogin') {
-      if (channelStates.threads.running) {
-        sendJson(res, 409, { error: 'Threads Worker đang chạy. Vui lòng chờ hoàn tất hoặc dừng worker trước khi đăng nhập lại.' });
+      if (channelStates.threads.running || channelStates.threadsComment.running) {
+        sendJson(res, 409, { error: 'Tác vụ Threads (đăng bài hoặc Auto-Comment) đang chạy. Vui lòng bấm Dừng trước khi đăng nhập lại.' });
         return;
       }
       if (threadsReloginContext) {
@@ -1080,6 +1150,7 @@ function getRunningChannelsList() {
         threadsCommentRunning,
         threadsBusy,
         progress: getCommentWorkerProgress(),
+        liveStatus: getCommentLiveStatus(),
         workerState: channelStates.threadsComment
       });
       return;
@@ -1087,6 +1158,11 @@ function getRunningChannelsList() {
 
     if (req.method === 'POST' && urlPath === '/api/threads-comment/config') {
       const body = await readJsonBody(req);
+      if (Array.isArray(body?.commentTemplates)) {
+        body.commentTemplates = body.commentTemplates.map((t) =>
+          typeof t === 'string' ? { text: t, enabled: true, mediaList: [] } : { ...t, enabled: t?.enabled !== false }
+        );
+      }
       const updated = await saveCommentConfig(body);
       sendJson(res, 200, { ok: true, config: updated });
       return;
@@ -1147,6 +1223,17 @@ function getRunningChannelsList() {
     if (req.method === 'POST' && urlPath === '/api/threads-comment/run') {
       if (channelStates.threadsComment.running || channelStates.threads.running) {
         sendJson(res, 409, { error: 'Đang có tiến trình Threads khác sử dụng chung Chrome Profile, vui lòng đợi chạy xong hoặc bấm Dừng.' });
+        return;
+      }
+      const tcCfg = await loadCommentConfig();
+      const enabledTemplates = (Array.isArray(tcCfg?.commentTemplates) ? tcCfg.commentTemplates : []).filter((t) => {
+        if (!t) return false;
+        if (typeof t === 'string') return t.trim().length > 0;
+        if (t.enabled === false) return false;
+        return String(t.text || '').trim().length > 0 || (Array.isArray(t.mediaList) && t.mediaList.length > 0);
+      });
+      if (enabledTemplates.length === 0) {
+        sendJson(res, 400, { error: 'Chưa có mẫu comment nào được tích chọn xoay vòng. Vui lòng tích ít nhất 1 mẫu và lưu lại.' });
         return;
       }
       const body = await readJsonBody(req).catch(() => ({}));
@@ -1364,8 +1451,9 @@ function startWebServer(port = DEFAULT_PORT) {
         reject(err);
       }
     });
-    server.listen(port, '127.0.0.1', () => {
-      console.log(`[ui] Web Dashboard dang chay tai: http://localhost:${port}`);
+    const listenHost = process.env.HOST || (process.platform === 'win32' ? '0.0.0.0' : '127.0.0.1');
+    server.listen(port, listenHost, () => {
+      console.log(`[ui] Web Dashboard dang chay tai: http://${listenHost === '0.0.0.0' ? 'localhost' : listenHost}:${port} (bind ${listenHost})`);
       resolve(server);
     });
   });
