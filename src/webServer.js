@@ -65,6 +65,13 @@ const {
 } = require('./youtubeQueueManager');
 const { runYoutubeQueue } = require('./youtubeWorker');
 const {
+  THREADS_DEFAULT_PROFILE_DIR,
+  loadCommentAccounts,
+  getCommentAccountsWithStats,
+  getCommentAccountById,
+  createCommentAccount,
+  updateCommentAccount,
+  deleteCommentAccount,
   loadCommentConfig,
   saveCommentConfig,
   readCommentHistory,
@@ -99,6 +106,7 @@ let chiakiStopRequested = false;
 let chiakiLastResult = null;
 let chiakiLastError = null;
 let threadsReloginContext = null;
+const threadsCommentReloginContexts = new Map();
 let fbReloginContext = null;
 let igReloginContext = null;
 let chiakiReloginContext = null;
@@ -1135,15 +1143,145 @@ function getRunningChannelsList() {
       return;
     }
 
+    if (req.method === 'GET' && urlPath === '/api/threads-comment/accounts') {
+      const accounts = await getCommentAccountsWithStats();
+      const runningAccountId = channelStates.threadsComment.running
+        ? (channelStates.threadsComment.accountId || 'default')
+        : null;
+      sendJson(res, 200, { accounts, runningAccountId });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads-comment/accounts') {
+      const body = await readJsonBody(req);
+      try {
+        const account = await createCommentAccount({
+          label: body?.label,
+          useSharedCampaign: body?.useSharedCampaign !== false
+        });
+        sendJson(res, 201, { ok: true, account });
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
+      }
+      return;
+    }
+
+    const tcAccMatch = urlPath.match(/^\/api\/threads-comment\/accounts\/([^/]+)$/);
+    if (tcAccMatch) {
+      const accId = decodeURIComponent(tcAccMatch[1]);
+      if (req.method === 'PUT') {
+        const body = await readJsonBody(req);
+        try {
+          const account = await updateCommentAccount(accId, {
+            label: body?.label,
+            useSharedCampaign: typeof body?.useSharedCampaign === 'boolean' ? body.useSharedCampaign : undefined
+          });
+          sendJson(res, 200, { ok: true, account });
+        } catch (err) {
+          sendJson(res, 400, { error: err.message });
+        }
+        return;
+      }
+      if (req.method === 'DELETE') {
+        const runningAccountId = channelStates.threadsComment.running
+          ? (channelStates.threadsComment.accountId || 'default')
+          : null;
+        try {
+          const result = await deleteCommentAccount(accId, runningAccountId);
+          sendJson(res, 200, result);
+        } catch (err) {
+          sendJson(res, 400, { error: err.message });
+        }
+        return;
+      }
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/threads-comment/relogin') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const accountId = (body?.accountId || reqUrl.searchParams.get('accountId') || 'default').trim() || 'default';
+      let account;
+      try {
+        account = await getCommentAccountById(accountId);
+      } catch (err) {
+        sendJson(res, 404, { error: err.message });
+        return;
+      }
+      if (channelStates.threadsComment.running && (channelStates.threadsComment.accountId || 'default') === account.id) {
+        sendJson(res, 409, { error: `Tài khoản "${account.label}" đang chạy Auto-Comment. Vui lòng bấm Dừng trước khi đăng nhập lại.` });
+        return;
+      }
+      if (account.profileDir === THREADS_DEFAULT_PROFILE_DIR && channelStates.threads.running) {
+        sendJson(res, 409, { error: 'Tab Threads đăng bài đang sử dụng profile mặc định. Vui lòng bấm Dừng trước khi đăng nhập lại.' });
+        return;
+      }
+      const existingCtx = threadsCommentReloginContexts.get(account.id);
+      if (existingCtx) {
+        try {
+          const p = existingCtx.pages()[0];
+          if (p) await p.bringToFront();
+          sendJson(res, 200, {
+            ok: true,
+            alreadyOpen: true,
+            account,
+            message: `Cửa sổ đăng nhập cho "${account.label}" đang mở sẵn. Hãy đăng nhập xong rồi đóng cửa sổ đó.`
+          });
+          return;
+        } catch (_) {
+          threadsCommentReloginContexts.delete(account.id);
+        }
+      }
+      const cfg = await loadCommentConfig(account.id).catch(() => ({}));
+      fsSync.mkdirSync(account.profileDir, { recursive: true });
+      const targetUrl = (cfg.threadsUrl || 'https://www.threads.com/').trim();
+      try {
+        const ctx = await chromium.launchPersistentContext(account.profileDir, {
+          channel: 'chrome',
+          headless: false,
+          viewport: null
+        });
+        threadsCommentReloginContexts.set(account.id, ctx);
+        ctx.on('close', () => {
+          threadsCommentReloginContexts.delete(account.id);
+          console.log(`[threads-comment:relogin] Da dong phien dang nhap lai (${account.id}).`);
+        });
+        const page = ctx.pages()[0] || (await ctx.newPage());
+        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
+          console.error('[threads-comment:relogin] goto loi:', e.message);
+        });
+        sendJson(res, 200, {
+          ok: true,
+          account,
+          profilePath: account.profileDir,
+          url: targetUrl,
+          message: `Đã mở cửa sổ Chrome riêng cho "${account.label}". Hãy đăng nhập Threads trên cửa sổ này, xong đóng hoàn toàn cửa sổ đó rồi bấm chạy lại.`
+        });
+      } catch (err) {
+        threadsCommentReloginContexts.delete(account.id);
+        sendJson(res, 500, {
+          error: `Không mở được trình duyệt cho "${account.label}" (có thể profile đang bị giữ khóa): ${err.message}`
+        });
+      }
+      return;
+    }
+
     if (req.method === 'GET' && urlPath === '/api/threads-comment/status') {
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const reqAccId = (reqUrl.searchParams.get('accountId') || 'default').trim() || 'default';
+      const accounts = await getCommentAccountsWithStats();
+      const account = accounts.find((a) => a.id === reqAccId) || accounts[0];
       const [config, history, todayCount] = await Promise.all([
-        loadCommentConfig(),
+        loadCommentConfig(account.id),
         readCommentHistory(),
-        countTodayComments()
+        countTodayComments(account.id)
       ]);
       const threadsCommentRunning = channelStates.threadsComment.running;
-      const threadsBusy = channelStates.threads.running || channelStates.threadsComment.running;
+      const runningAccountId = threadsCommentRunning ? (channelStates.threadsComment.accountId || 'default') : null;
+      const threadsBusy = threadsCommentRunning || (channelStates.threads.running && account.profileDir === THREADS_DEFAULT_PROFILE_DIR);
       sendJson(res, 200, {
+        account,
+        accounts,
+        runningAccountId,
         config,
         history,
         todayCount,
@@ -1158,13 +1296,20 @@ function getRunningChannelsList() {
 
     if (req.method === 'POST' && urlPath === '/api/threads-comment/config') {
       const body = await readJsonBody(req);
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const accountId = (reqUrl.searchParams.get('accountId') || body?.accountId || 'default').trim() || 'default';
+      if (body && typeof body === 'object') delete body.accountId;
       if (Array.isArray(body?.commentTemplates)) {
         body.commentTemplates = body.commentTemplates.map((t) =>
           typeof t === 'string' ? { text: t, enabled: true, mediaList: [] } : { ...t, enabled: t?.enabled !== false }
         );
       }
-      const updated = await saveCommentConfig(body);
-      sendJson(res, 200, { ok: true, config: updated });
+      try {
+        const updated = await saveCommentConfig(body, accountId);
+        sendJson(res, 200, { ok: true, accountId, config: updated });
+      } catch (err) {
+        sendJson(res, 400, { error: err.message });
+      }
       return;
     }
 
@@ -1209,7 +1354,9 @@ function getRunningChannelsList() {
     }
 
     if (req.method === 'GET' && urlPath === '/api/threads-comment/history') {
-      const history = await readCommentHistory();
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const accountIdFilter = reqUrl.searchParams.get('accountId');
+      const history = await readCommentHistory(accountIdFilter);
       sendJson(res, 200, { history });
       return;
     }
@@ -1221,11 +1368,26 @@ function getRunningChannelsList() {
     }
 
     if (req.method === 'POST' && urlPath === '/api/threads-comment/run') {
-      if (channelStates.threadsComment.running || channelStates.threads.running) {
-        sendJson(res, 409, { error: 'Đang có tiến trình Threads khác sử dụng chung Chrome Profile, vui lòng đợi chạy xong hoặc bấm Dừng.' });
+      const body = await readJsonBody(req).catch(() => ({}));
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const accountId = (body?.accountId || reqUrl.searchParams.get('accountId') || 'default').trim() || 'default';
+      let account;
+      try {
+        account = await getCommentAccountById(accountId);
+      } catch (err) {
+        sendJson(res, 404, { error: err.message });
         return;
       }
-      const tcCfg = await loadCommentConfig();
+      if (channelStates.threadsComment.running) {
+        const runningLabel = channelStates.threadsComment.accountLabel || channelStates.threadsComment.accountId || 'một tài khoản khác';
+        sendJson(res, 409, { error: `Đang có tài khoản "${runningLabel}" chạy Auto-Comment. Vui lòng bấm Dừng trước khi chạy tài khoản mới.` });
+        return;
+      }
+      if (channelStates.threads.running && account.profileDir === THREADS_DEFAULT_PROFILE_DIR) {
+        sendJson(res, 409, { error: 'Tab Threads đăng bài đang sử dụng chung profile mặc định. Vui lòng đợi hoặc bấm Dừng trước.' });
+        return;
+      }
+      const tcCfg = await loadCommentConfig(account.id);
       const enabledTemplates = (Array.isArray(tcCfg?.commentTemplates) ? tcCfg.commentTemplates : []).filter((t) => {
         if (!t) return false;
         if (typeof t === 'string') return t.trim().length > 0;
@@ -1236,18 +1398,19 @@ function getRunningChannelsList() {
         sendJson(res, 400, { error: 'Chưa có mẫu comment nào được tích chọn xoay vòng. Vui lòng tích ít nhất 1 mẫu và lưu lại.' });
         return;
       }
-      const body = await readJsonBody(req).catch(() => ({}));
       const dryRun = Boolean(body.dryRun);
       const limit = body.limit ? Number(body.limit) : undefined;
       const st = channelStates.threadsComment;
       st.running = true;
-      st.mode = dryRun ? 'THREADS_COMMENT DRY-RUN' : 'THREADS_COMMENT REAL';
+      st.accountId = account.id;
+      st.accountLabel = account.label;
+      st.mode = dryRun ? `THREADS_COMMENT DRY-RUN (${account.label})` : `THREADS_COMMENT REAL (${account.label})`;
       st.startedAt = new Date().toISOString();
       st.lastError = null;
-      runThreadsAutoComment({ dryRun, limit })
+      runThreadsAutoComment({ dryRun, limit, accountId: account.id })
         .then((result) => { st.lastResult = result; })
         .catch((err) => { st.lastError = err.message; })
-        .finally(() => { st.running = false; });
+        .finally(() => { st.running = false; st.accountId = null; st.accountLabel = ''; });
       sendJson(res, 202, { ok: true, workerState: st });
       return;
     }

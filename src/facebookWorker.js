@@ -96,7 +96,7 @@ async function normalizeFacebookVideo(filePath) {
     '-i', filePath,
     '-map', '0:v:0',
     '-map', '0:a?',
-    '-vf', 'scale=if(lt(ih,720),trunc(iw*720/ih/2)*2,trunc(iw/2)*2):if(lt(ih,720),720,trunc(ih/2)*2)',
+    '-vf', "scale='if(lt(ih,720),trunc(iw*720/ih/2)*2,trunc(iw/2)*2)':'if(lt(ih,720),720,trunc(ih/2)*2)'",
     '-c:v', 'libx264',
     '-preset', 'fast',
     '-crf', '23',
@@ -115,7 +115,7 @@ async function normalizeFacebookVideo(filePath) {
     return { tmpPath, sizeBytes: stat.size };
   } catch (err) {
     await fs.unlink(tmpPath).catch(() => {});
-    const detail = String(err.stderr || err.message || '').trim().split(/\r?\n/).slice(-3).join(' | ');
+    const detail = String(err.stderr || err.message || '').trim().split(/\r?\n/).slice(-6).join(' | ');
     if (/^E:\\/i.test(filePath) && /No such file|I\/O error|Invalid argument|Permission denied|timed out|ETIMEDOUT/i.test(detail)) {
       throw new Error(`FB_VIDEO_NORMALIZE_ERROR: Khong doc duoc file video tren o Google Drive (${filePath}) - co the file chua tai kip ve may. Chi tiet: ${detail}`);
     }

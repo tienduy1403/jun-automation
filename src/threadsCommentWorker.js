@@ -8,6 +8,7 @@ const {
   resolveSpinText,
   normalizePostUrl,
   extractPostId,
+  getCommentAccountById,
   loadCommentConfig,
   isPostAlreadyCommented,
   countTodayComments,
@@ -39,6 +40,8 @@ function getCommentWorkerProgress() {
 
 let liveStatus = {
   state: 'idle',
+  activeAccountId: null,
+  activeAccountLabel: '',
   action: 'Sẵn sàng',
   source: '',
   targetAuthor: '',
@@ -72,13 +75,64 @@ async function writeLog(level, message) {
   await fs.appendFile(COMMENT_LOG_FILE, line + '\n', 'utf8');
 }
 
-async function launchThreadsContext() {
-  fsSync.mkdirSync(THREADS_PROFILE_DIR, { recursive: true });
-  const options = { headless: false, viewport: null, args: getAutoMinimizeArgs({ loginOnly: false }) };
+async function minimizeWindowOnWindows(context, page, reason = '') {
+  if (process.platform !== 'win32' || !context || !page || page.isClosed()) return false;
+  const delays = [0, 150, 500];
+  let lastErr = null;
+  for (let i = 0; i < delays.length; i += 1) {
+    if (delays[i] > 0) await new Promise((r) => setTimeout(r, delays[i]));
+    if (page.isClosed()) return false;
+    let cdp = null;
+    try {
+      cdp = await context.newCDPSession(page);
+      const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
+      if (windowId !== undefined) {
+        if (bounds && bounds.windowState === 'fullscreen') {
+          await cdp.send('Browser.setWindowBounds', {
+            windowId,
+            bounds: { windowState: 'normal' }
+          });
+        }
+        await cdp.send('Browser.setWindowBounds', {
+          windowId,
+          bounds: { windowState: 'minimized' }
+        });
+        const check = await cdp.send('Browser.getWindowBounds', { windowId }).catch(() => null);
+        if (!check || check.bounds?.windowState === 'minimized') {
+          return true;
+        }
+      }
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      if (cdp) await cdp.detach().catch(() => {});
+    }
+  }
+  if (lastErr) {
+    await writeLog(
+      'WARN',
+      `[ThreadsComment] Khong the thu nho cua so Chrome tren Windows${reason ? ` (${reason})` : ''}: ${lastErr?.message || lastErr}`
+    ).catch(() => {});
+  }
+  return false;
+}
+
+async function launchThreadsContext(profileDir = THREADS_PROFILE_DIR, { autoMinimize = true } = {}) {
+  const targetDir = profileDir || THREADS_PROFILE_DIR;
+  fsSync.mkdirSync(targetDir, { recursive: true });
+  const options = {
+    headless: false,
+    viewport: null,
+    args: getAutoMinimizeArgs({ loginOnly: false, disableMinimize: !autoMinimize })
+  };
   try {
-    return await chromium.launchPersistentContext(THREADS_PROFILE_DIR, { ...options, channel: 'chrome' });
-  } catch {
-    return await chromium.launchPersistentContext(THREADS_PROFILE_DIR, options);
+    return await chromium.launchPersistentContext(targetDir, { ...options, channel: 'chrome' });
+  } catch (err) {
+    const msg = String(err?.message || err);
+    if (/Target\.createTarget|SingletonLock|ProcessSingleton|Failed to open a new tab|user data directory is already in use/i.test(msg)) {
+      throw new Error(`PROFILE_LOCKED: Profile Chrome (${targetDir}) dang duoc mo (co the cua so Dang nhap lai chua dong). Hay dong cua so Chrome do truoc khi chay.`);
+    }
+    return await chromium.launchPersistentContext(targetDir, options);
   }
 }
 
@@ -556,7 +610,7 @@ async function openReplyComposer(page) {
   return page.locator('body');
 }
 
-async function commentOnPost(context, post, templateObj, dryRun) {
+async function commentOnPost(context, post, templateObj, dryRun, autoMinimize = false) {
   const commentText = typeof templateObj === 'string' ? templateObj : String(templateObj?.text || '');
   const rawMediaList = Array.isArray(templateObj?.mediaList)
     ? templateObj.mediaList.map((m) => m?.mediaPath).filter(Boolean)
@@ -569,7 +623,13 @@ async function commentOnPost(context, post, templateObj, dryRun) {
   let page = null;
   try {
     page = await context.newPage();
+    if (autoMinimize && process.platform === 'win32') {
+      await minimizeWindowOnWindows(context, page, 'mo tab bai viet');
+    }
     await page.goto(post.postUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    if (autoMinimize && process.platform === 'win32') {
+      await minimizeWindowOnWindows(context, page, 'sau goto bai viet');
+    }
     await new Promise((r) => setTimeout(r, 1500));
 
     const dialog = await openReplyComposer(page);
@@ -752,7 +812,8 @@ function filterByKeywordsFallback(list, keywords) {
 
 async function runThreadsAutoComment(options = {}) {
   const dryRun = Boolean(options.dryRun);
-  const cfg = await loadCommentConfig();
+  const account = await getCommentAccountById(options.accountId || 'default');
+  const cfg = await loadCommentConfig(account.id);
   const allTemplates = Array.isArray(cfg.commentTemplates) ? cfg.commentTemplates.filter(Boolean) : [];
   const templates = allTemplates.filter((t) => {
     if (typeof t === 'string') return t.trim().length > 0;
@@ -773,9 +834,20 @@ async function runThreadsAutoComment(options = {}) {
   stopRequested = false;
   progressState = { phase: 'RUNNING', waitSecondsLeft: 0, sessionDone: 0, lastMessage: 'Dang khoi tao...' };
   liveStatus.recent = [];
-  updateLiveStatus({ state: 'running', action: 'Đang mở Chrome và kiểm tra đăng nhập Threads...', source: '', targetAuthor: '' }, 'Bắt đầu phiên Auto-Comment');
+  updateLiveStatus(
+    {
+      state: 'running',
+      activeAccountId: account.id,
+      activeAccountLabel: account.label,
+      action: `[${account.label}] Đang mở Chrome và kiểm tra đăng nhập Threads...`,
+      source: '',
+      targetAuthor: ''
+    },
+    `Bắt đầu phiên Auto-Comment (${account.label})`
+  );
+  await writeLog('INFO', `[Auto-Comment] Tai khoan: ${account.label} (${account.id}) | Profile: ${account.profileDir} | Config: ${account.useSharedCampaign !== false || account.id === 'default' ? 'Dung chung' : 'Rieng'}.`);
 
-  const todayCount = await countTodayComments();
+  const todayCount = await countTodayComments(account.id);
   const maxDay = Number(cfg.maxCommentsPerDay) || 30;
   const maxSession = dryRun ? (Number(options.limit) || 1) : (Number(cfg.maxCommentsPerSession) || 30);
   const remainingDay = Math.max(0, maxDay - todayCount);
@@ -787,12 +859,17 @@ async function runThreadsAutoComment(options = {}) {
     return { processed: 0, succeeded: 0, failed: 0, circuitBroken: false, dryRun };
   }
 
-  const context = await launchThreadsContext();
+  const autoMinimize = cfg.autoMinimizeWindow !== false;
+  const context = await launchThreadsContext(account.profileDir, { autoMinimize });
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
-  if (cfg.autoMinimizeWindow !== false) {
-    await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+  if (autoMinimize) {
+    if (process.platform === 'win32') {
+      await minimizeWindowOnWindows(context, context.pages()[0], 'khoi tao');
+    } else {
+      await minimizeBrowserWindow(context, context.pages()[0], { loginOnly: false });
+    }
   } else {
     await writeLog('INFO', '[ThreadsComment] Giu cua so trinh duyet hien thi (autoMinimizeWindow = false).');
   }
@@ -805,7 +882,13 @@ async function runThreadsAutoComment(options = {}) {
 
   try {
     const navPage = await context.newPage();
+    if (autoMinimize && process.platform === 'win32') {
+      await minimizeWindowOnWindows(context, navPage, 'mo tab dieu huong');
+    }
     await navPage.goto(cfg.threadsUrl || 'https://www.threads.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+    if (autoMinimize && process.platform === 'win32') {
+      await minimizeWindowOnWindows(context, navPage, 'sau goto newfeed');
+    }
     await new Promise((r) => setTimeout(r, 1500));
 
     const loginCandidates = [
@@ -835,7 +918,7 @@ async function runThreadsAutoComment(options = {}) {
     if (!loggedInDetected) {
       const loggedOut = await isThreadsLoggedOut(navPage);
       if (loggedOut) {
-        throw new Error('CHUA_DANG_NHAP_THREADS: Tài khoản Threads chưa đăng nhập. Hãy bấm "Đăng nhập lại" ở Tab Threads rồi thử lại.');
+        throw new Error(`CHUA_DANG_NHAP_THREADS: Tài khoản "${account.label}" chưa đăng nhập. Hãy bấm "Đăng nhập lại Threads" rồi thử lại.`);
       }
       throw new Error(
         `THREADS_COMMENT_UI_SELECTOR_CHANGED [step=login_check] url=${navPage.url()} | tried=Thread mới, New thread, Tạo, Create, Có gì mới?, What's new?`
@@ -847,7 +930,21 @@ async function runThreadsAutoComment(options = {}) {
     const selfUsername = selfHref ? selfHref.replace(/^\/@/, '').split('/')[0] : '';
 
     const candidates = [];
-    const keywords = shuffleArray(Array.isArray(cfg.keywords) ? cfg.keywords : []);
+    const rawKeywords = Array.isArray(cfg.keywords) ? cfg.keywords : [];
+    const activeKeywords = rawKeywords
+      .map((k) =>
+        typeof k === 'string'
+          ? { text: k.trim(), enabled: true }
+          : { text: String(k?.text || '').trim(), enabled: k?.enabled !== false }
+      )
+      .filter((k) => k.enabled && k.text.length > 0)
+      .map((k) => k.text);
+    const keywords = shuffleArray(activeKeywords);
+    if (keywords.length === 0) {
+      await writeLog('INFO', `[Auto-Comment] Dang bat 0/${rawKeywords.length} tu khoa -> khong loc theo tu khoa, lay tat ca bai Newfeed.`);
+    } else {
+      await writeLog('INFO', `[Auto-Comment] Dang loc Newfeed voi ${keywords.length}/${rawKeywords.length} tu khoa duoc tich chon: ${JSON.stringify(activeKeywords)}`);
+    }
 
     const useAi = Boolean(cfg.aiFilterEnabled !== false && cfg.geminiApiKey && String(cfg.geminiApiKey).trim());
     const tier1Target = useAi ? Math.max(targetCount * 3, 10) : targetCount;
@@ -993,10 +1090,13 @@ async function runThreadsAutoComment(options = {}) {
             context,
             post,
             { text: commentText, mediaList: validMediaPaths.map((p) => ({ mediaPath: p })) },
-            dryRun
+            dryRun,
+            autoMinimize
           );
           await recordCommentEntry({
             ...post,
+            accountId: account.id,
+            accountLabel: account.label,
             commentText: commentText || `[Media: ${validMediaPaths.length} file]`,
             status: dryRun ? 'DRY_RUN' : 'DONE'
           });
@@ -1014,6 +1114,8 @@ async function runThreadsAutoComment(options = {}) {
           failed += 1;
           await recordCommentEntry({
             ...post,
+            accountId: account.id,
+            accountLabel: account.label,
             commentText,
             status: 'FAILED',
             errorMessage: String(err && err.message ? err.message : err)

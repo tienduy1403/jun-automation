@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Shopee Video Automation Dashboard</title>
   <style>
     :root {
@@ -96,26 +96,137 @@
     }
     .shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .shots a { font-size: 12px; color: var(--primary); text-decoration: none; border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px; }
+    #tab-threads-comment { padding-bottom: 90px; }
+    .threads-comment-sticky-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.08);
+      padding: 10px 16px;
+    }
+    .threads-comment-sticky-bar-inner {
+      max-width: 1208px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .tc-acc-card { transition: padding 0.15s ease; }
+    .tc-acc-card.collapsed { padding-top: 12px !important; padding-bottom: 12px !important; }
+    .tc-acc-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      cursor: pointer; user-select: none; -webkit-user-select: none;
+      margin-bottom: 12px; padding: 4px 6px; margin-left: -6px; margin-right: -6px; border-radius: 8px;
+      transition: background 0.15s ease;
+    }
+    .tc-acc-header:hover { background: #f3f4f6; }
+    .tc-acc-card.collapsed .tc-acc-header { margin-bottom: 0; }
+    .tc-acc-title-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; flex: 1; }
+    .tc-acc-arrow {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; font-size: 12px; color: var(--muted); flex-shrink: 0;
+      transition: transform 0.18s ease; transform: rotate(90deg);
+    }
+    .tc-acc-card.collapsed .tc-acc-arrow { transform: rotate(0deg); }
+    .tc-acc-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb;
+      max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .tc-acc-card.collapsed .tc-acc-body { display: none; }
+    #mobileTabToggle { display: none; }
+    #tcStickyMoreBtn { display: none; }
+    #tcStickyMoreMenu { display: contents; }
+    /* 1. iPhone 12 Pro Max (va mobile doc) */
+    @media (hover: none) and (pointer: coarse) and (max-width: 500px) {
+      html, body { overflow-x: hidden; max-width: 100%; }
+      .container { padding: 0 10px 40px; margin: 12px auto; gap: 12px; max-width: 100%; overflow-x: hidden; }
+      .card { padding: 14px 12px; max-width: 100%; overflow-x: hidden; }
+      header { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
+      header > div:first-child { position: relative; flex-direction: column !important; align-items: stretch !important; gap: 8px !important; }
+      header h1 { font-size: 16px; }
+      #mobileTabToggle {
+        display: flex; align-items: center; justify-content: space-between;
+        width: 100%; padding: 8px 12px; font-size: 13px; font-weight: 600;
+        background: #fff; color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+      }
+      #headerTabsList {
+        display: none !important; position: absolute; top: 100%; left: 0; right: 0; margin-top: 6px;
+        background: #fff; border: 1px solid var(--border); border-radius: 10px;
+        box-shadow: 0 10px 25px rgba(0,0,0,0.12); padding: 6px;
+        flex-direction: column !important; gap: 4px !important; max-height: 60vh; overflow-y: auto; z-index: 60;
+      }
+      #headerTabsList.open { display: flex !important; }
+      #headerTabsList button { width: 100%; text-align: left; padding: 9px 12px; font-size: 13px; }
+      #workerBadge { font-size: 12px !important; }
+      #tc_accountSelect { min-width: 0 !important; max-width: 100% !important; width: 100% !important; flex: 1 1 100% !important; }
+      #tc_accountCards { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+      #tc_accountCards > * { flex: 0 0 auto; }
+      #tc_accUseShared { flex-shrink: 0; }
+      #tab-threads-comment label { white-space: normal; }
+      #tc_accProfileHint { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+      .grid-2 { grid-template-columns: 1fr !important; }
+      #tab-threads-comment .grid-2 > div > div[style*="display:flex"] { flex-wrap: wrap !important; }
+      #tab-threads-comment .grid-2 > div > div[style*="display:flex"] > div { min-width: 100% !important; flex: 1 1 100% !important; }
+      #tc_statsBadge { font-size: 12px !important; }
+      input[type="text"], input[type="number"], input[type="datetime-local"], input[type="password"], select, textarea { font-size: 16px !important; }
+      table { display: block; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+      #tab-threads-comment { padding-bottom: calc(120px + env(safe-area-inset-bottom)) !important; }
+      .threads-comment-sticky-bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+      .threads-comment-sticky-bar-inner { position: relative; display: grid !important; grid-template-columns: 1fr 1fr auto; gap: 6px; align-items: center; overflow: visible !important; }
+      #tc_stickyAccountBadge { grid-column: 1 / -1; width: 100%; margin-right: 0 !important; padding: 4px 8px !important; font-size: 11px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block !important; }
+      #tc_btnRealRun { grid-column: 1; grid-row: 2; min-height: 42px; padding: 8px 10px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .threads-comment-sticky-bar-inner button[onclick="stopTcRun()"] { grid-column: 2; grid-row: 2; min-height: 42px; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
+      #tcStickyMoreBtn { display: inline-flex !important; align-items: center; justify-content: center; grid-column: 3; grid-row: 2; min-height: 42px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+      #tcStickyMoreMenu { display: none !important; position: absolute; bottom: calc(100% + 12px); right: 0; min-width: 220px; background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,0.15); padding: 8px; flex-direction: column; gap: 6px; z-index: 60; }
+      #tcStickyMoreMenu.open { display: flex !important; }
+      #tcStickyMoreMenu button { width: 100%; text-align: left; padding: 9px 12px; font-size: 13px; }
+    }
+
+    /* 2. iPad Air Gen 5 (doc 820px va ngang 1180px) */
+    @media (hover: none) and (pointer: coarse) and (min-width: 501px) and (max-width: 1194px) {
+      header { padding: 12px 16px; gap: 12px; }
+      header > div:first-child { min-width: 0; flex: 1; gap: 12px !important; }
+      header > div:first-child > div { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+      header > div:first-child > div button { white-space: nowrap; flex: 0 0 auto; padding: 7px 11px; font-size: 12px; }
+      #workerBadge { white-space: nowrap; flex-shrink: 0; }
+      .grid-2 { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+      #tab-threads-comment .grid-2 > div > div[style*="display:flex"] { align-items: flex-end !important; }
+      input[type="text"], input[type="number"], input[type="datetime-local"], input[type="password"], select, textarea { font-size: 15px; }
+      table { display: block; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      #tab-threads-comment { padding-bottom: 145px !important; }
+      .threads-comment-sticky-bar { padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); }
+      .threads-comment-sticky-bar-inner { gap: 6px; }
+      .threads-comment-sticky-bar-inner button { padding: 7px 11px; font-size: 12px; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div style="display:flex;align-items:center;gap:18px;">
       <h1>Jun Automation Dashboard</h1>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" id="tabBtnShopee" class="primary" onclick="switchTab('shopee')">Shopee Video</button>
+      <button type="button" id="mobileTabToggle" class="outline" onclick="toggleMobileTabMenu(event)">Đang mở: Threads Auto-Comment ▾</button>
+      <div id="headerTabsList" style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" id="tabBtnThreadsComment" class="primary" onclick="switchTab('threads-comment')">Threads Auto-Comment</button>
+        <button type="button" id="tabBtnShopee" class="outline" onclick="switchTab('shopee')">Shopee Video</button>
         <button type="button" id="tabBtnThreads" class="outline" onclick="switchTab('threads')">Threads</button>
         <button type="button" id="tabBtnFacebook" class="outline" onclick="switchTab('facebook')">Facebook Reels</button>
         <button type="button" id="tabBtnInstagram" class="outline" onclick="switchTab('instagram')">Instagram</button>
         <button type="button" id="tabBtnYoutube" class="outline" onclick="switchTab('youtube')">YouTube Shorts</button>
-        <button type="button" id="tabBtnThreadsComment" class="outline" onclick="switchTab('threads-comment')">Threads Auto-Comment</button>
         <button type="button" id="tabBtnChiaki" class="outline" onclick="switchTab('chiaki')">Chiaki Video</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
   </header>
 
-  <div id="tab-shopee" class="container">
+  <div id="tab-shopee" class="container" style="display:none;">
     <!-- 1. Cấu hình chiến dịch & Quy tắc sản phẩm -->
     <section class="card">
       <h2>1. Cấu hình Chiến dịch & Quy tắc Sản phẩm</h2>
@@ -680,16 +791,55 @@
   </div>
 
   <!-- TAB THREADS AUTO-COMMENT (ĐỘC LẬP HOÀN TOÀN) -->
-  <div id="tab-threads-comment" class="container" style="display:none;">
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <h2 style="margin:0;border:none;padding:0;">1. Cấu hình Mục tiêu & Giới hạn an toàn</h2>
+  <div id="tab-threads-comment" class="container">
+    <section class="card" style="padding:14px 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <h2 style="margin:0;border:none;padding:0;font-size:15px;">Quản lý Tài khoản Threads (Chạy thủ công)</h2>
+        <span id="tc_accRunningBadge" style="font-size:12px;font-weight:700;color:#6b7280;"></span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <label style="margin:0;font-size:13px;font-weight:600;white-space:nowrap;">Tài khoản đang chọn:</label>
+        <select id="tc_accountSelect" onchange="onSelectTcAccount(this.value)" style="min-width:220px;max-width:340px;flex:1;"></select>
+        <button type="button" class="outline" onclick="createTcAccountPrompt()">+ Thêm nick mới</button>
+        <button type="button" class="outline" onclick="renameTcAccountPrompt()">Đổi tên</button>
+        <button type="button" class="outline" id="tc_btnDeleteAcc" style="color:#dc2626;border-color:#fca5a5;" onclick="deleteTcAccountSelected()">Xóa nick</button>
+      </div>
+      <div id="tc_accountCards" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;"></div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px dashed #e5e7eb;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:13px;font-weight:500;">
+          <input type="checkbox" id="tc_accUseShared" onchange="toggleTcAccountShared(this.checked)" />
+          <span>Dùng chung Từ khóa &amp; Kho mẫu với Nick chính (bỏ tích để cấu hình riêng cho nick này)</span>
+        </label>
+        <span id="tc_accConfigModeBadge" style="font-size:12px;font-weight:600;color:var(--primary);"></span>
+      </div>
+      <div id="tc_accProfileHint" style="margin-top:6px;font-size:12px;color:#6b7280;word-break:break-all;"></div>
+    </section>
+
+    <section class="card tc-acc-card collapsed" id="tc_accSection1">
+      <div class="tc-acc-header" onclick="toggleTcAccordion('tc_accSection1')">
+        <div class="tc-acc-title-wrap">
+          <span class="tc-acc-arrow" aria-hidden="true">▸</span>
+          <h2 style="margin:0;border:none;padding:0;">1. Cấu hình Mục tiêu & Giới hạn an toàn</h2>
+          <span id="tc_accSummary1" class="tc-acc-chip">Đang tải...</span>
+        </div>
         <div id="tc_statsBadge" style="font-size:13px;font-weight:700;color:var(--primary);">Hôm nay: 0 / 30 | Đang nghỉ</div>
       </div>
+      <div class="tc-acc-body">
       <div class="grid-2">
         <div>
-          <label>Từ khóa lọc bài trên Newfeed (mỗi dòng 1 từ khóa — để trống nếu lấy tất cả)</label>
-          <textarea id="tc_keywords" rows="3" placeholder="túi tote&#10;túi đi học&#10;outfit đi làm"></textarea>
+          <label>Từ khóa lọc bài trên Newfeed (để trống hoặc bỏ tích hết nếu lấy tất cả)</label>
+          <div style="display:flex;gap:8px;margin-bottom:8px;">
+            <input type="text" id="tc_keywordInput" placeholder="Nhập từ khóa mới (hoặc dán nhiều dòng)..." onkeydown="if(event.key==='Enter'){event.preventDefault();addTcKeywordsFromInput();}" style="flex:1;" />
+            <button type="button" class="outline" onclick="addTcKeywordsFromInput()" style="white-space:nowrap;">+ Thêm</button>
+          </div>
+          <div id="tc_keywordsToolbar" style="display:none;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:12px;color:var(--muted);">
+            <span id="tc_keywordsCount"></span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="outline" onclick="setAllTcKeywords(true)" style="padding:2px 8px;font-size:11px;">Chọn tất cả</button>
+              <button type="button" class="outline" onclick="setAllTcKeywords(false)" style="padding:2px 8px;font-size:11px;">Bỏ chọn tất cả</button>
+            </div>
+          </div>
+          <div id="tc_keywordsList" style="display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow-y:auto;padding:8px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;"></div>
         </div>
         <div style="display:grid;gap:8px;">
           <div style="display:flex;gap:8px;">
@@ -765,10 +915,18 @@
         </label>
         <button type="button" class="primary" onclick="saveTcConfig()">Lưu cấu hình</button>
       </div>
+      </div>
     </section>
 
-    <section class="card">
-      <h2>2. Kho mẫu Comment (Giống khung Câu trả lời Threads)</h2>
+    <section class="card tc-acc-card collapsed" id="tc_accSection2">
+      <div class="tc-acc-header" onclick="toggleTcAccordion('tc_accSection2')">
+        <div class="tc-acc-title-wrap">
+          <span class="tc-acc-arrow" aria-hidden="true">▸</span>
+          <h2 style="margin:0;border:none;padding:0;">2. Kho mẫu Comment (Giống khung Câu trả lời Threads)</h2>
+          <span id="tc_accSummary2" class="tc-acc-chip">Đang tải...</span>
+        </div>
+      </div>
+      <div class="tc-acc-body">
       <p style="font-size:13px;color:var(--muted);margin-top:0;">
         Hỗ trợ soạn thảo nhiều dòng, spin text <code>{lựa chọn 1|lựa chọn 2}</code>, đính kèm Ảnh/Video (chỉ chữ, chỉ ảnh/video, hoặc cả hai). Nếu có nhiều mẫu, tool sẽ xoay vòng ngẫu nhiên.
       </p>
@@ -777,22 +935,28 @@
         <button type="button" class="outline" onclick="addTcCard()">+ Thêm mẫu comment xoay vòng</button>
         <button type="button" class="primary" onclick="saveTcConfig()">Lưu kho mẫu comment</button>
       </div>
+      </div>
     </section>
 
     <section class="card">
       <h2>3. Điều khiển & Nhật ký Comment</h2>
-      <div class="row-actions">
-        <button type="button" class="warn" id="tc_btnDryRun" onclick="triggerTcRun(true)">Chạy thử 1 bài (Dry Run)</button>
-        <button type="button" class="success" id="tc_btnRealRun" onclick="triggerTcRun(false)">Bắt đầu đi comment dạo</button>
-        <button type="button" class="outline" style="color:var(--danger);border-color:var(--danger);" onclick="stopTcRun()">Dừng khẩn cấp</button>
-        <button type="button" class="outline" onclick="loadTcState()">Làm mới</button>
-        <button type="button" class="outline" id="tc_btnRelogin" style="border-color:#2563eb;color:#2563eb;" onclick="openTcThreadsLogin(this)">Đăng nhập lại Threads</button>
+      <div class="threads-comment-sticky-bar">
+        <div class="threads-comment-sticky-bar-inner">
+          <div id="tc_stickyAccountBadge" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;background:#f3f4f6;border:1px solid #d1d5db;font-size:12px;font-weight:700;color:#111827;margin-right:4px;">Đang chọn: Nick chính</div>
+          <button type="button" class="success" id="tc_btnRealRun" onclick="triggerTcRun(false)">Bắt đầu đi comment dạo</button>
+          <button type="button" class="outline" style="color:var(--danger);border-color:var(--danger);" onclick="stopTcRun()">Dừng khẩn cấp</button>
+          <button type="button" id="tcStickyMoreBtn" class="outline" onclick="toggleTcStickyMore(event)">••• Khác</button>
+          <div id="tcStickyMoreMenu">
+            <button type="button" class="outline" id="tc_btnRelogin" style="border-color:#2563eb;color:#2563eb;" onclick="openTcThreadsLogin(this)">Đăng nhập lại Threads</button>
+          </div>
+        </div>
       </div>
       <div id="tc_errorBox" style="display:none;margin-top:8px;padding:8px 12px;border-radius:6px;background:#fee2e2;color:#991b1b;font-size:13px;"></div>
       <div id="tc_liveStatusBox" style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:#f9fafb;font-size:13px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
           <div>
             <span id="tc_liveBadge" style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#e5e7eb;color:#374151;">Rảnh</span>
+            <span id="tc_liveAccount" style="font-size:12px;font-weight:700;color:#2563eb;margin-left:6px;"></span>
             <strong id="tc_liveAction" style="margin-left:6px;">Sẵn sàng</strong>
           </div>
           <div style="font-size:12px;color:var(--muted);">
@@ -810,6 +974,7 @@
         <thead>
           <tr>
             <th style="width:155px;">Thời gian</th>
+            <th style="width:130px;">Account</th>
             <th style="width:110px;">Nguồn</th>
             <th style="width:120px;">Tác giả</th>
             <th>Nội dung bài gốc</th>
@@ -1460,7 +1625,33 @@
     }
 
     async function openTcThreadsLogin(btnEl) {
-      return openThreadsLogin(btnEl);
+      const acc = getSelectedTcAccount();
+      const accLabel = acc ? acc.label : 'Nick chính';
+      const origText = btnEl ? btnEl.textContent : '';
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = 'Đang mở Chrome...';
+      }
+      try {
+        const res = await fetch('/api/threads-comment/relogin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accountId: selectedTcAccountId })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast('Lỗi: ' + (data.error || 'Không mở được cửa sổ đăng nhập Threads.'));
+          return;
+        }
+        showToast(data.message || `Đã mở Chrome riêng cho "${accLabel}".`);
+      } catch (err) {
+        showToast('Lỗi kết nối khi mở đăng nhập Threads: ' + err.message);
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = origText;
+        }
+      }
     }
 
     async function loadThreadsState() {
@@ -2237,6 +2428,87 @@
     let tcPollTimer = null;
     let tcCards = [{ id: 'tpl_1', text: '', mediaList: [] }];
 
+    let tcKeywords = [];
+
+    function normalizeTcKeywords(rawList) {
+      let items = [];
+      if (Array.isArray(rawList)) {
+        items = rawList;
+      } else if (typeof rawList === 'string') {
+        items = rawList.split(/\r?\n|,/);
+      }
+      const seen = new Set();
+      const out = [];
+      for (const item of items) {
+        const text = typeof item === 'string' ? item.trim() : String(item?.text || '').trim();
+        if (!text) continue;
+        const key = text.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ text, enabled: typeof item === 'string' ? true : item?.enabled !== false });
+      }
+      return out;
+    }
+
+    function renderTcKeywords() {
+      const listEl = document.getElementById('tc_keywordsList');
+      const toolbarEl = document.getElementById('tc_keywordsToolbar');
+      const countEl = document.getElementById('tc_keywordsCount');
+      if (!listEl) return;
+      if (toolbarEl) toolbarEl.style.display = tcKeywords.length > 0 ? 'flex' : 'none';
+      const enabledCount = tcKeywords.filter((k) => k.enabled !== false).length;
+      if (countEl) countEl.textContent = `Đang bật ${enabledCount}/${tcKeywords.length} từ khóa`;
+      if (tcKeywords.length === 0) {
+        listEl.innerHTML = '<span style="font-size:12px;color:#9ca3af;">Chưa có từ khóa nào (đang lấy tất cả bài trên Newfeed).</span>';
+        return;
+      }
+      listEl.innerHTML = tcKeywords.map((kw, idx) => {
+        const isEnabled = kw.enabled !== false;
+        const chipStyle = isEnabled
+          ? 'display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;font-size:13px;'
+          : 'display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border:1px solid #e5e7eb;border-radius:8px;background:#f3f4f6;font-size:13px;opacity:0.55;color:#6b7280;';
+        return `<span style="${chipStyle}">
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;font-weight:500;">
+            <input type="checkbox" ${isEnabled ? 'checked' : ''} onchange="toggleTcKeyword(${idx}, this.checked)" />
+            <span>${escapeHtml(kw.text)}</span>
+          </label>
+          <button type="button" title="Xóa từ khóa" onclick="removeTcKeyword(${idx})" style="border:none;background:transparent;color:#dc2626;cursor:pointer;font-size:14px;line-height:1;padding:0 2px;">×</button>
+        </span>`;
+      }).join('');
+    }
+
+    function addTcKeywordsFromInput() {
+      const input = document.getElementById('tc_keywordInput');
+      if (!input) return;
+      const parts = String(input.value || '').split(/\r?\n|,/).map((s) => s.trim()).filter(Boolean);
+      if (parts.length === 0) return;
+      const existing = new Set(tcKeywords.map((k) => String(k.text || '').trim().toLowerCase()));
+      for (const p of parts) {
+        const key = p.toLowerCase();
+        if (existing.has(key)) continue;
+        existing.add(key);
+        tcKeywords.push({ text: p, enabled: true });
+      }
+      input.value = '';
+      renderTcKeywords();
+    }
+
+    function toggleTcKeyword(idx, checked) {
+      if (!tcKeywords[idx]) return;
+      tcKeywords[idx].enabled = Boolean(checked);
+      renderTcKeywords();
+    }
+
+    function setAllTcKeywords(enabled) {
+      tcKeywords = tcKeywords.map((k) => ({ ...k, enabled: Boolean(enabled) }));
+      renderTcKeywords();
+    }
+
+    function removeTcKeyword(idx) {
+      tcKeywords.splice(idx, 1);
+      renderTcKeywords();
+    }
+
     function normalizeTcCards(rawList) {
       if (!Array.isArray(rawList) || rawList.length === 0) {
         return [{ id: 'tpl_1', enabled: true, text: '', mediaList: [] }];
@@ -2432,6 +2704,8 @@
         badgeEl.style.background = meta.bg;
         badgeEl.style.color = meta.color;
       }
+      const accEl = document.getElementById('tc_liveAccount');
+      if (accEl) accEl.textContent = st.activeAccountLabel ? `[${st.activeAccountLabel}]` : '';
       const actionEl = document.getElementById('tc_liveAction');
       if (actionEl) actionEl.textContent = st.action || 'Sẵn sàng';
       const srcEl = document.getElementById('tc_liveSource');
@@ -2445,11 +2719,191 @@
       }
     }
 
+    let tcAccounts = [];
+    let selectedTcAccountId = localStorage.getItem('tcSelectedAccountId') || 'default';
+
+    function getSelectedTcAccount() {
+      return tcAccounts.find((a) => a.id === selectedTcAccountId) || tcAccounts[0] || { id: 'default', label: 'Nick chính (Mặc định)', useSharedCampaign: true };
+    }
+
+    function renderTcAccountsBar() {
+      const sel = document.getElementById('tc_accountSelect');
+      const runBadge = document.getElementById('tc_accRunningBadge');
+      const delBtn = document.getElementById('tc_btnDeleteAcc');
+      const sharedChk = document.getElementById('tc_accUseShared');
+      const modeBadge = document.getElementById('tc_accConfigModeBadge');
+      const profileHint = document.getElementById('tc_accProfileHint');
+      if (!sel) return;
+      if (!tcAccounts.some((a) => a.id === selectedTcAccountId)) {
+        selectedTcAccountId = (tcAccounts[0] && tcAccounts[0].id) || 'default';
+        localStorage.setItem('tcSelectedAccountId', selectedTcAccountId);
+      }
+      const formatAccCounter = (acc) => {
+        const done = Number(acc?.todayCount) || 0;
+        const limit = Number(acc?.dailyLimit) || 0;
+        return limit > 0 ? `${done}/${limit}` : `${done} hôm nay`;
+      };
+      const isLimitReached = (acc) => {
+        const done = Number(acc?.todayCount) || 0;
+        const limit = Number(acc?.dailyLimit) || 0;
+        return limit > 0 && done >= limit;
+      };
+      const runningId = tcState.runningAccountId || null;
+      sel.innerHTML = tcAccounts.map((acc) => {
+        const isRun = runningId && runningId === acc.id;
+        const tag = acc.id === 'default' ? 'Mặc định' : (acc.useSharedCampaign !== false ? 'Chung' : 'Riêng');
+        const counterStr = formatAccCounter(acc);
+        const text = `${isRun ? '🟢 ' : ''}${acc.label} (${counterStr} • ${tag})`;
+        return `<option value="${escapeHtml(acc.id)}" ${acc.id === selectedTcAccountId ? 'selected' : ''}>${escapeHtml(text)}</option>`;
+      }).join('');
+
+      const cardsEl = document.getElementById('tc_accountCards');
+      if (cardsEl) {
+        cardsEl.innerHTML = tcAccounts.map((acc) => {
+          const isSel = acc.id === selectedTcAccountId;
+          const isRun = Boolean(runningId && runningId === acc.id);
+          const reached = isLimitReached(acc);
+          const counterStr = formatAccCounter(acc);
+          const cardBorder = isSel ? '2px solid var(--primary)' : '1px solid #d1d5db';
+          const cardBg = isSel ? '#fff1ee' : '#f9fafb';
+          const countStyle = reached
+            ? 'background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;'
+            : 'background:#e5e7eb;color:#374151;border:1px solid transparent;';
+          return `<button type="button" onclick="onSelectTcAccount('${escapeHtml(acc.id)}')" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;border:${cardBorder};background:${cardBg};color:#111827;font-size:12px;font-weight:600;cursor:pointer;">
+            ${isRun ? '<span title="Đang chạy">🟢</span>' : ''}
+            <span>${escapeHtml(acc.label)}</span>
+            <span style="padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;${countStyle}">${escapeHtml(counterStr)}</span>
+          </button>`;
+        }).join('');
+      }
+
+      const cur = getSelectedTcAccount();
+      const isCurDefault = cur.id === 'default';
+      const isCurRunning = Boolean(runningId && runningId === cur.id);
+      if (runBadge) {
+        if (runningId) {
+          const runAcc = tcAccounts.find((a) => a.id === runningId);
+          runBadge.textContent = `Đang chạy: ${runAcc ? runAcc.label : runningId}`;
+          runBadge.style.color = '#059669';
+        } else {
+          runBadge.textContent = 'Không có nick nào đang chạy';
+          runBadge.style.color = '#6b7280';
+        }
+      }
+      if (delBtn) {
+        delBtn.disabled = isCurDefault || isCurRunning || tcAccounts.length <= 1;
+        delBtn.style.display = isCurDefault ? 'none' : 'inline-block';
+      }
+      if (sharedChk) {
+        sharedChk.checked = isCurDefault ? true : cur.useSharedCampaign !== false;
+        sharedChk.disabled = isCurDefault;
+      }
+      if (modeBadge) {
+        if (isCurDefault) {
+          modeBadge.textContent = 'Nick gốc (file cấu hình dùng chung)';
+          modeBadge.style.color = '#374151';
+        } else if (cur.useSharedCampaign !== false) {
+          modeBadge.textContent = 'Đang dùng: Cấu hình chung';
+          modeBadge.style.color = '#059669';
+        } else {
+          modeBadge.textContent = `Đang dùng: Cấu hình riêng (${cur.label})`;
+          modeBadge.style.color = '#d97706';
+        }
+      }
+      if (profileHint) {
+        profileHint.textContent = `Chrome Profile: ${cur.profileDir || ''} | Sổ chống trùng bài viết được dùng chung giữa tất cả các nick.`;
+      }
+      const stickyBadge = document.getElementById('tc_stickyAccountBadge');
+      if (stickyBadge) {
+        const curCounter = formatAccCounter(cur);
+        const curReached = isLimitReached(cur);
+        let labelHtml = `Đang chọn: <span style="color:var(--primary);">${escapeHtml(cur.label || 'Nick chính')}</span> (${escapeHtml(curCounter)})`;
+        if (runningId) {
+          const runAcc = tcAccounts.find((a) => a.id === runningId);
+          const runName = runAcc ? runAcc.label : runningId;
+          const waitSec = Number(tcState && tcState.progress && tcState.progress.waitSecondsLeft);
+          const countdownSuffix = Number.isFinite(waitSec) && waitSec > 0 ? ` (${Math.ceil(waitSec)}s)` : '';
+          if (runningId === cur.id) {
+            labelHtml += ` <span style="color:#059669;">• Đang chạy${countdownSuffix}</span>`;
+          } else {
+            labelHtml += ` <span style="color:#d97706;">• Đang chạy: ${escapeHtml(runName)}${countdownSuffix}</span>`;
+          }
+        }
+        stickyBadge.innerHTML = labelHtml;
+        stickyBadge.style.borderColor = curReached ? '#fca5a5' : '#d1d5db';
+        stickyBadge.style.background = curReached ? '#fef2f2' : '#f3f4f6';
+      }
+    }
+
+    async function onSelectTcAccount(accId) {
+      selectedTcAccountId = String(accId || 'default');
+      localStorage.setItem('tcSelectedAccountId', selectedTcAccountId);
+      await loadTcState({ preserveForm: false });
+    }
+
+    async function createTcAccountPrompt() {
+      const label = prompt('Nhập tên hiển thị cho tài khoản Threads mới (VD: Tote Xinh 02):');
+      if (!label || !label.trim()) return;
+      const res = await fetch('/api/threads-comment/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: label.trim(), useSharedCampaign: true })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(`Lỗi: ${data.error || 'Không tạo được tài khoản'}`);
+      selectedTcAccountId = data.account.id;
+      localStorage.setItem('tcSelectedAccountId', selectedTcAccountId);
+      showToast(`Đã tạo tài khoản "${data.account.label}". Hãy bấm "Đăng nhập lại Threads" để đăng nhập nick mới.`);
+      await loadTcState({ preserveForm: false });
+    }
+
+    async function renameTcAccountPrompt() {
+      const cur = getSelectedTcAccount();
+      const nextLabel = prompt('Nhập tên mới cho tài khoản:', cur.label || '');
+      if (!nextLabel || !nextLabel.trim() || nextLabel.trim() === cur.label) return;
+      const res = await fetch(`/api/threads-comment/accounts/${encodeURIComponent(cur.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: nextLabel.trim() })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(`Lỗi: ${data.error || 'Không đổi tên được'}`);
+      showToast(`Đã đổi tên thành "${data.account.label}".`);
+      await loadTcState({ preserveForm: true });
+    }
+
+    async function deleteTcAccountSelected() {
+      const cur = getSelectedTcAccount();
+      if (cur.id === 'default') return showToast('Không thể xóa tài khoản mặc định.');
+      if (!confirm(`Xóa tài khoản "${cur.label}" khỏi danh sách quản lý?`)) return;
+      const res = await fetch(`/api/threads-comment/accounts/${encodeURIComponent(cur.id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(`Lỗi: ${data.error || 'Không xóa được tài khoản'}`);
+      selectedTcAccountId = 'default';
+      localStorage.setItem('tcSelectedAccountId', 'default');
+      showToast(`Đã xóa tài khoản "${cur.label}".`);
+      await loadTcState({ preserveForm: false });
+    }
+
+    async function toggleTcAccountShared(checked) {
+      const cur = getSelectedTcAccount();
+      if (cur.id === 'default') return;
+      const res = await fetch(`/api/threads-comment/accounts/${encodeURIComponent(cur.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ useSharedCampaign: Boolean(checked) })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return showToast(`Lỗi: ${data.error || 'Không đổi chế độ được'}`);
+      showToast(checked ? `"${cur.label}" đã chuyển sang dùng chung Từ khóa & Kho mẫu.` : `"${cur.label}" đã chuyển sang cấu hình riêng.`);
+      await loadTcState({ preserveForm: false });
+    }
+
     async function loadTcState(options = {}) {
       const preserveForm = Boolean(options && options.preserveForm);
       const errBox = document.getElementById('tc_errorBox');
       try {
-        const res = await fetch('/api/threads-comment/status');
+        const res = await fetch(`/api/threads-comment/status?accountId=${encodeURIComponent(selectedTcAccountId)}`);
         if (!res.ok) {
           throw new Error(`HTTP ${res.status} ${res.statusText}`);
         }
@@ -2471,10 +2925,18 @@
         }
         return;
       }
+      if (Array.isArray(tcState.accounts)) {
+        tcAccounts = tcState.accounts;
+      }
+      if (tcState.account && tcState.account.id && !tcAccounts.some((a) => a.id === selectedTcAccountId)) {
+        selectedTcAccountId = tcState.account.id;
+      }
+      renderTcAccountsBar();
       renderTcLiveStatus(tcState.liveStatus);
       const c = tcState.config || {};
       if (!preserveForm) {
-        document.getElementById('tc_keywords').value = (c.keywords || []).join('\n');
+        tcKeywords = normalizeTcKeywords(c.keywords);
+        renderTcKeywords();
         document.getElementById('tc_minDelay').value = c.minDelayMinutes ?? 3;
         document.getElementById('tc_maxDelay').value = c.maxDelayMinutes ?? 7;
         document.getElementById('tc_maxSession').value = c.maxCommentsPerSession ?? 30;
@@ -2492,6 +2954,7 @@
         tcCards = normalizeTcCards(c.commentTemplates);
         renderTcCards();
       }
+      updateTcAccordionSummaries();
 
       const p = tcState.progress || {};
       const statusText = tcState.threadsCommentRunning
@@ -2502,14 +2965,11 @@
       document.getElementById('tc_statsBadge').textContent =
         `Hôm nay: ${tcState.todayCount || 0} / ${c.maxCommentsPerDay || 30} | ${statusText}`;
 
-      const btnDry = document.getElementById('tc_btnDryRun');
       const btnReal = document.getElementById('tc_btnRealRun');
       if (tcState.threadsBusy || tcState.threadsCommentRunning) {
-        if (btnDry) btnDry.disabled = true;
         if (btnReal) btnReal.disabled = true;
         if (!tcPollTimer) tcPollTimer = setInterval(() => loadTcState({ preserveForm: true }), 3000);
       } else {
-        if (btnDry) btnDry.disabled = false;
         if (btnReal) btnReal.disabled = false;
         if (tcPollTimer) { clearInterval(tcPollTimer); tcPollTimer = null; }
       }
@@ -2519,23 +2979,62 @@
       (tcState.history || []).slice(0, 50).forEach((item) => {
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td style="font-size:11px;">${escapeHtml(item.commentedAt)}</td>
+          <td style="font-size:11px;">${formatThreadsCommentTime(item.commentedAt)}</td>
+          <td style="font-size:12px;font-weight:600;color:#374151;">${escapeHtml(item.accountLabel || 'Nick chính')}</td>
           <td>${escapeHtml(item.keywordUsed)}</td>
           <td>@${escapeHtml(item.authorUsername)}</td>
           <td style="font-size:12px;">${escapeHtml(item.postSnippet)}</td>
           <td style="font-size:12px;"><strong>${escapeHtml(item.commentText)}</strong></td>
           <td>
             <span class="badge ${escapeHtml(item.status === 'DRY_RUN' ? 'PENDING' : item.status)}">${escapeHtml(item.status)}</span>
-            ${item.status === 'FAILED' && item.errorMessage ? `<div style="color:#dc2626;font-size:11px;margin-top:4px;word-break:break-word;">${escapeHtml(item.errorMessage)}</div>` : ''}
+            ${item.status === 'FAILED' && item.errorMessage ? (() => { const errInfo = formatThreadsCommentError(item.errorMessage); return `<div title="${escapeHtml(errInfo.title)}" style="color:#dc2626;font-size:12px;line-height:1.4;margin-top:4px;white-space:normal;max-width:260px;">${escapeHtml(errInfo.short)}</div>`; })() : ''}
           </td>
         `;
         tbody.appendChild(tr);
       });
     }
 
+    function formatThreadsCommentTime(isoStr) {
+      const raw = String(isoStr || '').trim();
+      if (!raw) return '';
+      const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})/);
+      if (m) {
+        return `<div style="white-space:nowrap;">${m[3]}/${m[2]}/${m[1]}</div><div style="white-space:nowrap;color:#6b7280;">${m[4]}</div>`;
+      }
+      return `<div style="white-space:nowrap;">${escapeHtml(raw)}</div>`;
+    }
+
+    function formatThreadsCommentError(rawError) {
+      const clean = String(rawError || '')
+        .replace(/\x1b\[[0-9;]*m/g, '')
+        .replace(/\[(?:\d+;)*\d*m/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const lower = clean.toLowerCase();
+      let short = '';
+      if (lower.includes('locator.click') && lower.includes('timeout') && (lower.includes('textbox') || lower.includes('reply to') || lower.includes('contenteditable'))) {
+        short = 'Không bấm được ô trả lời. Kiểm tra popup che hoặc thử chạy lại.';
+      } else if (lower.includes('timeout')) {
+        short = 'Trang tải quá lâu (hết thời gian chờ). Kiểm tra mạng rồi thử lại.';
+      } else if (lower.includes('target page, context or browser has been closed') || lower.includes('browser closed')) {
+        short = 'Trình duyệt đã bị đóng giữa chừng. Mở chạy lại.';
+      } else if (lower.includes('login') || lower.includes('logged out') || lower.includes('session') || lower.includes('checkpoint') || lower.includes('đăng nhập')) {
+        short = 'Tài khoản mất đăng nhập hoặc dính xác minh. Bấm Đăng nhập lại.';
+      } else if (lower.includes('not enabled') || lower.includes('aria-disabled')) {
+        short = 'Nút thao tác đang bị khóa trên Threads. Thử lại sau.';
+      } else if (lower.includes('rate limit') || lower.includes('spam') || lower.includes('blocked') || lower.includes('restricted')) {
+        short = 'Bị Threads giới hạn tạm thời. Tạm nghỉ rồi giảm tần suất.';
+      } else if (clean.length > 0 && clean.length <= 80 && !/locator\.|call log:|<[^>]+>/i.test(clean)) {
+        short = clean;
+      } else {
+        short = 'Lỗi thao tác trên Threads. Bấm chạy lại hoặc kiểm tra nick.';
+      }
+      return { short, title: clean.slice(0, 300) };
+    }
+
     async function saveTcConfig() {
       const payload = {
-        keywords: document.getElementById('tc_keywords').value.split(/\r?\n|,/).map((s) => s.trim()).filter(Boolean),
+        keywords: tcKeywords.map((k) => ({ text: String(k.text || '').trim(), enabled: k.enabled !== false })).filter((k) => k.text.length > 0),
         minDelayMinutes: Number(document.getElementById('tc_minDelay').value),
         maxDelayMinutes: Number(document.getElementById('tc_maxDelay').value),
         maxCommentsPerSession: Number(document.getElementById('tc_maxSession').value),
@@ -2557,8 +3056,8 @@
           mediaList: Array.isArray(c.mediaList) ? c.mediaList : []
         }))
       };
-      const res = await fetch('/api/threads-comment/config', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+      const res = await fetch(`/api/threads-comment/config?accountId=${encodeURIComponent(selectedTcAccountId)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, accountId: selectedTcAccountId })
       });
       const data = await res.json();
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
@@ -2567,9 +3066,10 @@
     }
 
     async function triggerTcRun(dryRun) {
-      if (!dryRun && !confirm('Bạn chắc chắn muốn BẮT ĐẦU đi comment dạo thật trên Threads?')) return;
+      const cur = getSelectedTcAccount();
+      if (!dryRun && !confirm(`Bạn chắc chắn muốn BẮT ĐẦU đi comment dạo thật trên Threads bằng tài khoản "${cur.label}"?`)) return;
       const res = await fetch('/api/threads-comment/run', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined })
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dryRun, limit: dryRun ? 1 : undefined, accountId: selectedTcAccountId })
       });
       const data = await res.json();
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
@@ -2697,6 +3197,68 @@
     setInterval(() => {
       if (state.workerState && state.workerState.running) loadState({ preserveForm: true });
     }, 3000);
+    function toggleMobileTabMenu(e) {
+      if (e) e.stopPropagation();
+      const list = document.getElementById('headerTabsList');
+      if (list) list.classList.toggle('open');
+    }
+    function toggleTcAccordion(sectionId) {
+      const sec = document.getElementById(sectionId);
+      if (sec) sec.classList.toggle('collapsed');
+    }
+    function updateTcAccordionSummaries() {
+      const s1 = document.getElementById('tc_accSummary1');
+      if (s1) {
+        const totalKw = Array.isArray(tcKeywords) ? tcKeywords.length : 0;
+        const enabledKw = totalKw ? tcKeywords.filter((k) => k && k.enabled !== false).length : 0;
+        const minD = document.getElementById('tc_minDelay')?.value || '?';
+        const maxD = document.getElementById('tc_maxDelay')?.value || '?';
+        const aiOn = Boolean(document.getElementById('tc_aiFilterEnabled')?.checked);
+        s1.textContent = `${enabledKw}/${totalKw} từ khóa • ${minD}–${maxD}p • AI: ${aiOn ? 'Bật' : 'Tắt'}`;
+      }
+      const s2 = document.getElementById('tc_accSummary2');
+      if (s2) {
+        const totalCards = Array.isArray(tcCards) ? tcCards.length : 0;
+        const enabledCards = totalCards ? tcCards.filter((c) => c && c.enabled !== false).length : 0;
+        s2.textContent = `Đang bật ${enabledCards}/${totalCards} mẫu`;
+      }
+    }
+    function toggleTcStickyMore(e) {
+      if (e) e.stopPropagation();
+      const menu = document.getElementById('tcStickyMoreMenu');
+      if (menu) menu.classList.toggle('open');
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      switchTab('threads-comment');
+      const tabsList = document.getElementById('headerTabsList');
+      const tabToggle = document.getElementById('mobileTabToggle');
+      if (tabsList && tabToggle) {
+        tabsList.querySelectorAll('button').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            tabToggle.textContent = 'Đang mở: ' + btn.textContent.trim() + ' ▾';
+            tabsList.classList.remove('open');
+          });
+        });
+      }
+      const stickyMenu = document.getElementById('tcStickyMoreMenu');
+      if (stickyMenu) {
+        stickyMenu.querySelectorAll('button').forEach((btn) => {
+          btn.addEventListener('click', () => stickyMenu.classList.remove('open'));
+        });
+      }
+    });
+    document.addEventListener('click', (e) => {
+      const tabsList = document.getElementById('headerTabsList');
+      const tabToggle = document.getElementById('mobileTabToggle');
+      if (tabsList && tabsList.classList.contains('open') && !tabsList.contains(e.target) && e.target !== tabToggle) {
+        tabsList.classList.remove('open');
+      }
+      const stickyMenu = document.getElementById('tcStickyMoreMenu');
+      const stickyBtn = document.getElementById('tcStickyMoreBtn');
+      if (stickyMenu && stickyMenu.classList.contains('open') && !stickyMenu.contains(e.target) && e.target !== stickyBtn) {
+        stickyMenu.classList.remove('open');
+      }
+    });
   </script>
   <div id="tab-chiaki" class="layout" style="display:none;">
     <section class="card">
