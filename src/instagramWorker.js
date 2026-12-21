@@ -147,7 +147,14 @@ async function processSingleInstagramPost(context, job, cfg, options = {}) {
       const targetDay = vnDate.getUTCDate();
       const targetMonth = vnDate.getUTCMonth() + 1;
       const targetYear = vnDate.getUTCFullYear();
-      const targetDateRegex = new RegExp(`${targetDay}\\s+thg\\s+${targetMonth},\\s+${targetYear}`, 'i');
+      const EN_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const EN_MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      const enMonthShort = EN_MONTHS_SHORT[targetMonth - 1];
+      const enMonthFull = EN_MONTHS_FULL[targetMonth - 1];
+      const targetDateRegex = new RegExp(
+        `(?:${targetDay}\\s+thg\\s+${targetMonth},\\s+${targetYear}|(?:${enMonthShort}|${enMonthFull})\\s+0?${targetDay},?\\s+${targetYear}|0?${targetDay}\\s+(?:${enMonthShort}|${enMonthFull}),?\\s+${targetYear})`,
+        'i'
+      );
       const targetHour = String(vnDate.getUTCHours()).padStart(2, '0');
       const targetMinute = String(vnDate.getUTCMinutes()).padStart(2, '0');
 
@@ -158,7 +165,7 @@ async function processSingleInstagramPost(context, job, cfg, options = {}) {
       }
 
       // Dinh vi chinh xac switch cua dong "Lên lịch đăng nội dung" (KHONG cham "Thêm nhãn AI")
-      const scheduleLabel = dialog.getByText(/^(Lên lịch đăng nội dung|Schedule this post)$/i).first();
+      const scheduleLabel = dialog.getByText(/^(Lên lịch đăng nội dung|Schedule content|Schedule this post|Schedule this reel)$/i).first();
       await scheduleLabel.waitFor({ state: 'visible', timeout: 8000 });
       const scheduleRow = scheduleLabel.locator('xpath=ancestor::div[2]');
       const scheduleSwitch = scheduleRow.locator('input[type="checkbox"][role="switch"]').first();
@@ -171,7 +178,9 @@ async function processSingleInstagramPost(context, job, cfg, options = {}) {
       // Chon dung Ngay trong dropdown "Ngày" neu khac ngay hien tai
       const dateDropdown = dialog
         .locator('[role="button"], button')
-        .filter({ hasText: /thg\s+\d+,\s+\d{4}/i })
+        .filter({
+          hasText: /(?:thg\s+\d+,\s+\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*,?\s+\d{4})/i
+        })
         .first();
       if (await dateDropdown.isVisible().catch(() => false)) {
         const currentDateText = (await dateDropdown.innerText().catch(() => '')).trim();
