@@ -1,6 +1,11 @@
 const fs = require('fs/promises');
 const fsSync = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileAsync = promisify(execFile);
 const { ROOT_DIR, DATA_DIR, toLocalISOString } = require('./queueManager');
 
 const COMMENT_CONFIG_FILE = path.join(ROOT_DIR, 'config', 'threads-comment-campaign.json');
@@ -75,15 +80,139 @@ function normalizeTemplates(list) {
     );
 }
 
+const VIDEO_MEDIA_EXTS = new Set(['.mp4', '.mov', '.webm', '.m4v']);
+const IMAGE_COMPRESS_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+const IMAGE_COMPRESS_THRESHOLD_BYTES = 250 * 1024;
+const mediaHashIndex = new Map();
+let mediaHashIndexLoaded = false;
+
+function sha256Buffer(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function hasPngAlphaChannel(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 26) return false;
+  if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4E || buf[3] !== 0x47) return false;
+  const colorType = buf[25];
+  if (colorType === 4 || colorType === 6) return true;
+  return buf.includes(Buffer.from('tRNS', 'ascii'));
+}
+
+async function ensureMediaHashIndex() {
+  if (mediaHashIndexLoaded) return;
+  mediaHashIndexLoaded = true;
+  try {
+    const entries = await fs.readdir(COMMENT_MEDIA_DIR, { withFileTypes: true });
+    for (const e of entries) {
+      if (!e.isFile()) continue;
+      const full = path.join(COMMENT_MEDIA_DIR, e.name);
+      try {
+        const data = await fs.readFile(full);
+        const h = sha256Buffer(data);
+        if (!mediaHashIndex.has(h)) mediaHashIndex.set(h, e.name);
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+function resolveExistingMediaByHash(hash) {
+  const name = mediaHashIndex.get(hash);
+  if (!name) return null;
+  const fullPath = path.join(COMMENT_MEDIA_DIR, name);
+  if (!fsSync.existsSync(fullPath)) {
+    mediaHashIndex.delete(hash);
+    return null;
+  }
+  const ext = path.extname(name).toLowerCase();
+  const mediaType = VIDEO_MEDIA_EXTS.has(ext) ? 'video' : 'image';
+  return { mediaPath: fullPath, mediaName: name, mediaType };
+}
+
+async function compressMediaBufferWithFfmpeg(rawBuf, ext, isVideo) {
+  const token = `tc-opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpIn = path.join(os.tmpdir(), `${token}-in${ext || '.bin'}`);
+  const outExt = isVideo ? '.mp4' : '.jpg';
+  const tmpOut = path.join(os.tmpdir(), `${token}-out${outExt}`);
+  try {
+    await fs.writeFile(tmpIn, rawBuf);
+    const args = isVideo
+      ? [
+          '-y', '-i', tmpIn,
+          '-map', '0:v:0', '-map', '0:a?',
+          '-vf', "scale='if(gt(max(iw,ih),720),if(gte(iw,ih),720,trunc(iw*720/ih/2)*2),trunc(iw/2)*2)':'if(gt(max(iw,ih),720),if(gte(iw,ih),trunc(ih*720/iw/2)*2,720),trunc(ih/2)*2)'",
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p',
+          '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart',
+          tmpOut
+        ]
+      : [
+          '-y', '-i', tmpIn,
+          '-vf', "scale='if(gt(max(iw,ih),1280),if(gte(iw,ih),1280,-2),iw)':'if(gt(max(iw,ih),1280),if(gte(iw,ih),-2,1280),ih)'",
+          '-frames:v', '1', '-q:v', '4',
+          tmpOut
+        ];
+    await execFileAsync('ffmpeg', args, { timeout: isVideo ? 240000 : 30000, maxBuffer: 8 * 1024 * 1024 });
+    const outBuf = await fs.readFile(tmpOut);
+    if (outBuf.length > 0 && outBuf.length < rawBuf.length) {
+      return { buffer: outBuf, ext: outExt, compressed: true };
+    }
+    return { buffer: rawBuf, ext, compressed: false };
+  } catch (err) {
+    const detail = String(err?.stderr || err?.message || '').trim().split(/\r?\n/).slice(-3).join(' | ');
+    console.warn(`[threads-comment:media] FFmpeg nen that bai, fallback giu file goc: ${detail}`);
+    return { buffer: rawBuf, ext, compressed: false };
+  } finally {
+    await fs.unlink(tmpIn).catch(() => {});
+    await fs.unlink(tmpOut).catch(() => {});
+  }
+}
+
 async function saveCommentMediaBase64(fileName, base64Data) {
   await fs.mkdir(COMMENT_MEDIA_DIR, { recursive: true });
+  await ensureMediaHashIndex();
   const safeName = String(fileName || 'media.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const savedName = `${Date.now()}-${safeName}`;
-  const fullPath = path.join(COMMENT_MEDIA_DIR, savedName);
   const rawBase64 = String(base64Data || '').replace(/^data:[^;]+;base64,/, '');
-  await fs.writeFile(fullPath, Buffer.from(rawBase64, 'base64'));
-  const ext = path.extname(safeName).toLowerCase();
-  const mediaType = ['.mp4', '.mov', '.webm', '.m4v'].includes(ext) ? 'video' : 'image';
+  const rawBuf = Buffer.from(rawBase64, 'base64');
+  const origHash = sha256Buffer(rawBuf);
+
+  const existingOrig = resolveExistingMediaByHash(origHash);
+  if (existingOrig) {
+    console.log(`[threads-comment:media] Trung SHA-256 -> tai su dung ${existingOrig.mediaName}`);
+    return existingOrig;
+  }
+
+  const origExt = path.extname(safeName).toLowerCase();
+  const isVideo = VIDEO_MEDIA_EXTS.has(origExt);
+  const mediaType = isVideo ? 'video' : 'image';
+  const shouldCompressImage =
+    !isVideo &&
+    IMAGE_COMPRESS_EXTS.has(origExt) &&
+    rawBuf.length > IMAGE_COMPRESS_THRESHOLD_BYTES &&
+    !(origExt === '.png' && hasPngAlphaChannel(rawBuf));
+
+  let finalBuf = rawBuf;
+  let finalExt = origExt;
+  if (isVideo || shouldCompressImage) {
+    const res = await compressMediaBufferWithFfmpeg(rawBuf, origExt, isVideo);
+    finalBuf = res.buffer;
+    finalExt = res.ext;
+  }
+
+  const finalHash = sha256Buffer(finalBuf);
+  const existingFinal = resolveExistingMediaByHash(finalHash);
+  if (existingFinal) {
+    mediaHashIndex.set(origHash, existingFinal.mediaName);
+    return existingFinal;
+  }
+
+  const baseNoExt = origExt ? safeName.slice(0, -origExt.length) : safeName;
+  const savedName = `${Date.now()}-${baseNoExt}${finalExt}`;
+  const fullPath = path.join(COMMENT_MEDIA_DIR, savedName);
+  await fs.writeFile(fullPath, finalBuf);
+  mediaHashIndex.set(origHash, savedName);
+  mediaHashIndex.set(finalHash, savedName);
+  if (finalBuf.length < rawBuf.length) {
+    console.log(`[threads-comment:media] Da nen ${safeName}: ${(rawBuf.length / 1024).toFixed(0)}KB -> ${(finalBuf.length / 1024).toFixed(0)}KB (${savedName})`);
+  }
   return { mediaPath: fullPath, mediaName: savedName, mediaType };
 }
 
@@ -329,12 +458,18 @@ async function updateCommentAccount(id, patch = {}) {
   return acc;
 }
 
-async function deleteCommentAccount(id, runningAccountId = null) {
+async function deleteCommentAccount(id, runningAccountIds = null) {
   const targetId = String(id || '').trim();
   if (!targetId || targetId === 'default') {
     throw new Error('Không thể xóa tài khoản mặc định (default).');
   }
-  if (runningAccountId && runningAccountId === targetId) {
+  const isRunningTarget =
+    Array.isArray(runningAccountIds)
+      ? runningAccountIds.includes(targetId)
+      : runningAccountIds instanceof Set
+        ? runningAccountIds.has(targetId)
+        : Boolean(runningAccountIds && runningAccountIds === targetId);
+  if (isRunningTarget) {
     throw new Error('Tài khoản này đang chạy, vui lòng bấm Dừng trước khi xóa.');
   }
   const accounts = await loadCommentAccounts();
@@ -397,9 +532,19 @@ async function readCommentHistory(accountIdFilter = null) {
   }
 }
 
+let historyWriteChain = Promise.resolve();
+
+function runSerializedHistoryWrite(taskFn) {
+  const next = historyWriteChain.then(taskFn, taskFn);
+  historyWriteChain = next.catch(() => {});
+  return next;
+}
+
 async function writeCommentHistory(history) {
   await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(COMMENT_HISTORY_FILE, JSON.stringify(history, null, 2) + '\n', 'utf8');
+  const tmpFile = `${COMMENT_HISTORY_FILE}.tmp.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`;
+  await fs.writeFile(tmpFile, JSON.stringify(history, null, 2) + '\n', 'utf8');
+  await fs.rename(tmpFile, COMMENT_HISTORY_FILE);
 }
 
 async function isPostAlreadyCommented(postUrl) {
@@ -471,31 +616,35 @@ async function countTodayComments(accountId = null) {
 }
 
 async function recordCommentEntry(entry) {
-  const history = await readCommentHistory();
-  const normUrl = normalizePostUrl(entry.postUrl);
-  const postId = extractPostId(normUrl);
-  const record = {
-    id: `${postId}_${Date.now()}`,
-    accountId: entry.accountId || 'default',
-    accountLabel: entry.accountLabel || 'Nick chính (Mặc định)',
-    postUrl: normUrl,
-    postId,
-    authorUsername: entry.authorUsername || '',
-    postSnippet: String(entry.postSnippet || '').slice(0, 120),
-    keywordUsed: entry.keywordUsed || 'FEED',
-    commentText: entry.commentText || '',
-    status: entry.status || 'DONE',
-    errorMessage: entry.errorMessage ? String(entry.errorMessage) : '',
-    commentedAt: toLocalISOString(new Date())
-  };
-  history.unshift(record);
-  await writeCommentHistory(history.slice(0, 1000));
-  return record;
+  return runSerializedHistoryWrite(async () => {
+    const history = await readCommentHistory();
+    const normUrl = normalizePostUrl(entry.postUrl);
+    const postId = extractPostId(normUrl);
+    const record = {
+      id: `${postId}_${Date.now()}`,
+      accountId: entry.accountId || 'default',
+      accountLabel: entry.accountLabel || 'Nick chính (Mặc định)',
+      postUrl: normUrl,
+      postId,
+      authorUsername: entry.authorUsername || '',
+      postSnippet: String(entry.postSnippet || '').slice(0, 120),
+      keywordUsed: entry.keywordUsed || 'FEED',
+      commentText: entry.commentText || '',
+      status: entry.status || 'DONE',
+      errorMessage: entry.errorMessage ? String(entry.errorMessage) : '',
+      commentedAt: toLocalISOString(new Date())
+    };
+    history.unshift(record);
+    await writeCommentHistory(history.slice(0, 1000));
+    return record;
+  });
 }
 
 async function clearCommentHistory() {
-  await writeCommentHistory([]);
-  return [];
+  return runSerializedHistoryWrite(async () => {
+    await writeCommentHistory([]);
+    return [];
+  });
 }
 
 module.exports = {

@@ -19,58 +19,113 @@ const THREADS_PROFILE_DIR = path.join(ROOT_DIR, 'chrome_profile_threads');
 const LOGS_DIR = path.join(ROOT_DIR, 'logs');
 const COMMENT_LOG_FILE = path.join(LOGS_DIR, 'threads-comment.log');
 const CIRCUIT_BREAKER_THRESHOLD = 2;
+const MAX_CONCURRENT_ACCOUNTS = 2;
+const workerSessions = new Map();
 
-let stopRequested = false;
-let progressState = {
-  phase: 'IDLE',
-  waitSecondsLeft: 0,
-  sessionDone: 0,
-  lastMessage: ''
-};
-
-function requestStopThreadsComment() {
-  stopRequested = true;
-  progressState.phase = 'STOPPING';
-  updateLiveStatus({ state: 'stopping', action: 'Đang dừng theo yêu cầu người dùng...' }, 'Nhận lệnh dừng khẩn cấp');
+function normalizeWorkerAccountId(accountId) {
+  return String(accountId || 'default').trim() || 'default';
 }
 
-function getCommentWorkerProgress() {
-  return { ...progressState };
+function createDefaultProgressState() {
+  return { phase: 'IDLE', waitSecondsLeft: 0, sessionDone: 0, lastMessage: '' };
 }
 
-let liveStatus = {
-  state: 'idle',
-  activeAccountId: null,
-  activeAccountLabel: '',
-  action: 'Sẵn sàng',
-  source: '',
-  targetAuthor: '',
-  updatedAt: null,
-  recent: []
-};
+function createDefaultLiveStatus(accountId = null) {
+  return {
+    state: 'idle',
+    activeAccountId: accountId,
+    activeAccountLabel: '',
+    action: 'Sẵn sàng',
+    source: '',
+    targetAuthor: '',
+    updatedAt: null,
+    recent: []
+  };
+}
 
-function updateLiveStatus(patch = {}, recentText = null) {
+function getOrCreateWorkerSession(accountId) {
+  const key = normalizeWorkerAccountId(accountId);
+  let sess = workerSessions.get(key);
+  if (!sess) {
+    sess = {
+      accountId: key,
+      accountLabel: '',
+      profileDir: '',
+      running: false,
+      stopRequested: false,
+      startedAt: null,
+      context: null,
+      progressState: createDefaultProgressState(),
+      liveStatus: createDefaultLiveStatus(key)
+    };
+    workerSessions.set(key, sess);
+  }
+  return sess;
+}
+
+function getRunningAccountIds() {
+  const ids = [];
+  for (const [id, sess] of workerSessions.entries()) {
+    if (sess && sess.running) ids.push(id);
+  }
+  return ids;
+}
+
+function isAccountRunning(accountId) {
+  const sess = workerSessions.get(normalizeWorkerAccountId(accountId));
+  return Boolean(sess && sess.running);
+}
+
+function updateLiveStatus(accountId, patch = {}, recentText = null) {
+  const sess = getOrCreateWorkerSession(accountId);
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   const timeStr = hh + ':' + mm + ':' + ss;
-  Object.assign(liveStatus, patch, { updatedAt: toLocalISOString(now) });
+  Object.assign(sess.liveStatus, patch, { updatedAt: toLocalISOString(now) });
   if (recentText) {
-    liveStatus.recent.unshift({ time: timeStr, text: String(recentText) });
-    if (liveStatus.recent.length > 6) liveStatus.recent.length = 6;
+    sess.liveStatus.recent.unshift({ time: timeStr, text: String(recentText) });
+    if (sess.liveStatus.recent.length > 6) sess.liveStatus.recent.length = 6;
   }
 }
 
-function getCommentLiveStatus() {
-  return { ...liveStatus, recent: [...liveStatus.recent] };
+function requestStopThreadsComment(accountId = null) {
+  const targets = accountId
+    ? [workerSessions.get(normalizeWorkerAccountId(accountId))].filter(Boolean)
+    : Array.from(workerSessions.values()).filter((s) => s && s.running);
+  for (const sess of targets) {
+    sess.stopRequested = true;
+    sess.progressState.phase = 'STOPPING';
+    updateLiveStatus(sess.accountId, { state: 'stopping', action: 'Đang dừng theo yêu cầu người dùng...' }, 'Nhận lệnh dừng khẩn cấp');
+    if (sess.context) {
+      const ctxToClose = sess.context;
+      sess.context = null;
+      ctxToClose.close().catch(() => {});
+    }
+  }
+  return targets.map((s) => s.accountId);
 }
 
-async function writeLog(level, message) {
+function getCommentWorkerProgress(accountId = 'default') {
+  const sess = workerSessions.get(normalizeWorkerAccountId(accountId));
+  return sess ? { ...sess.progressState } : createDefaultProgressState();
+}
+
+function getCommentLiveStatus(accountId = 'default') {
+  const key = normalizeWorkerAccountId(accountId);
+  const sess = workerSessions.get(key);
+  return sess ? { ...sess.liveStatus, recent: [...sess.liveStatus.recent] } : createDefaultLiveStatus(key);
+}
+
+async function writeLog(level, message, accountId = null) {
   const line = `[${toLocalISOString(new Date())}] [${level}] ${message}`;
   if (level === 'ERROR' || level === 'WARN') console.error(line);
   else console.log(line);
-  progressState.lastMessage = message;
+  if (accountId) {
+    const sess = workerSessions.get(normalizeWorkerAccountId(accountId));
+    if (sess) sess.progressState.lastMessage = message;
+  }
   await fs.mkdir(LOGS_DIR, { recursive: true });
   await fs.appendFile(COMMENT_LOG_FILE, line + '\n', 'utf8');
 }
@@ -145,15 +200,15 @@ function shuffleArray(arr) {
   return copy;
 }
 
-async function waitWithStop(seconds) {
-  progressState.phase = 'WAITING_DELAY';
+async function waitWithStop(session, seconds) {
+  session.progressState.phase = 'WAITING_DELAY';
   for (let s = seconds; s > 0; s -= 1) {
-    if (stopRequested) break;
-    progressState.waitSecondsLeft = s;
-    updateLiveStatus({ state: 'waiting', action: 'Đang nghỉ chờ ' + s + 's trước lượt tiếp theo...' });
+    if (session.stopRequested) break;
+    session.progressState.waitSecondsLeft = s;
+    updateLiveStatus(session.accountId, { state: 'waiting', action: 'Đang nghỉ chờ ' + s + 's trước lượt tiếp theo...' });
     await new Promise((r) => setTimeout(r, 1000));
   }
-  progressState.waitSecondsLeft = 0;
+  session.progressState.waitSecondsLeft = 0;
 }
 
 function isPostWithinAgeLimit(datetimeAttr, timeText, maxPostAgeDays) {
@@ -919,17 +974,37 @@ async function runThreadsAutoComment(options = {}) {
       : Boolean(t.mediaPath && fsSync.existsSync(t.mediaPath));
     return hasText || hasMedia;
   });
+  const session = getOrCreateWorkerSession(account.id);
+  if (session.running) {
+    throw new Error(`ACCOUNT_ALREADY_RUNNING: Tài khoản "${account.label}" đang chạy Auto-Comment.`);
+  }
+  const runningIdsNow = getRunningAccountIds();
+  if (runningIdsNow.length >= MAX_CONCURRENT_ACCOUNTS) {
+    throw new Error(`MAX_CONCURRENT_REACHED: Đã đạt giới hạn tối đa ${MAX_CONCURRENT_ACCOUNTS} tài khoản chạy song song. Hãy dừng bớt 1 tài khoản trước.`);
+  }
+  const normProfileDir = path.resolve(account.profileDir || THREADS_PROFILE_DIR).toLowerCase();
+  for (const [, other] of workerSessions.entries()) {
+    if (other && other.running && other.accountId !== session.accountId && other.profileDir === normProfileDir) {
+      throw new Error(`PROFILE_CONFLICT: Thư mục Chrome profile của "${account.label}" đang trùng với tài khoản "${other.accountLabel || other.accountId}" đang chạy.`);
+    }
+  }
+
   if (templates.length === 0) {
     const msg = 'Chưa có mẫu comment nào được tích chọn xoay vòng. Vui lòng tích ít nhất 1 mẫu và lưu lại.';
-    updateLiveStatus({ state: 'error', action: msg, source: '', targetAuthor: '' }, msg);
+    updateLiveStatus(account.id, { state: 'error', action: msg, source: '', targetAuthor: '' }, msg);
     throw new Error(`CHUA_CHON_MAU_COMMENT: ${msg}`);
   }
-  await writeLog('INFO', `[Auto-Comment] Dang xoay vong ${templates.length}/${allTemplates.length} mau comment duoc tich chon.`);
 
-  stopRequested = false;
-  progressState = { phase: 'RUNNING', waitSecondsLeft: 0, sessionDone: 0, lastMessage: 'Dang khoi tao...' };
-  liveStatus.recent = [];
+  session.running = true;
+  session.stopRequested = false;
+  session.accountLabel = account.label;
+  session.profileDir = normProfileDir;
+  session.startedAt = toLocalISOString(new Date());
+  session.context = null;
+  session.progressState = { phase: 'RUNNING', waitSecondsLeft: 0, sessionDone: 0, lastMessage: 'Dang khoi tao...' };
+  session.liveStatus.recent = [];
   updateLiveStatus(
+    account.id,
     {
       state: 'running',
       activeAccountId: account.id,
@@ -940,7 +1015,8 @@ async function runThreadsAutoComment(options = {}) {
     },
     `Bắt đầu phiên Auto-Comment (${account.label})`
   );
-  await writeLog('INFO', `[Auto-Comment] Tai khoan: ${account.label} (${account.id}) | Profile: ${account.profileDir} | Config: ${account.useSharedCampaign !== false || account.id === 'default' ? 'Dung chung' : 'Rieng'}.`);
+  await writeLog('INFO', `[Auto-Comment][${account.label}] Dang xoay vong ${templates.length}/${allTemplates.length} mau comment duoc tich chon.`, account.id);
+  await writeLog('INFO', `[Auto-Comment] Tai khoan: ${account.label} (${account.id}) | Profile: ${account.profileDir} | Config: ${account.useSharedCampaign !== false || account.id === 'default' ? 'Dung chung' : 'Rieng'}.`, account.id);
 
   const todayCount = await countTodayComments(account.id);
   const maxDay = Number(cfg.maxCommentsPerDay) || 30;
@@ -949,13 +1025,24 @@ async function runThreadsAutoComment(options = {}) {
   const targetCount = dryRun ? maxSession : Math.min(maxSession, remainingDay);
 
   if (!dryRun && targetCount <= 0) {
-    await writeLog('WARN', `[Auto-Comment] Da dat gioi han ${todayCount}/${maxDay} comment trong ngay.`);
-    progressState.phase = 'IDLE';
+    await writeLog('WARN', `[Auto-Comment][${account.label}] Da dat gioi han ${todayCount}/${maxDay} comment trong ngay.`, account.id);
+    session.progressState.phase = 'IDLE';
+    session.running = false;
+    updateLiveStatus(account.id, { state: 'idle', action: `Đã đạt giới hạn ${todayCount}/${maxDay} comment hôm nay.` });
     return { processed: 0, succeeded: 0, failed: 0, circuitBroken: false, dryRun };
   }
 
   const autoMinimize = cfg.autoMinimizeWindow !== false;
-  const context = await launchThreadsContext(account.profileDir, { autoMinimize });
+  let context = null;
+  try {
+    context = await launchThreadsContext(account.profileDir, { autoMinimize });
+    session.context = context;
+  } catch (launchErr) {
+    session.running = false;
+    session.progressState.phase = 'IDLE';
+    updateLiveStatus(account.id, { state: 'error', action: 'Lỗi mở Chrome: ' + (launchErr?.message || launchErr) }, 'Lỗi mở Chrome');
+    throw launchErr;
+  }
   const pages = context.pages();
   if (pages.length === 0) await context.newPage();
   else for (let i = 1; i < pages.length; i += 1) await pages[i].close().catch(() => {});
@@ -1063,7 +1150,7 @@ async function runThreadsAutoComment(options = {}) {
     const maxAgeHours = Number(cfg.maxPostAgeHours) > 0 ? Number(cfg.maxPostAgeHours) : 48;
     const searchMaxDays = Math.min(Number(cfg.maxPostAgeDays) || 7, Math.max(1, Math.ceil(maxAgeHours / 24)));
 
-    while (!stopRequested && succeeded < targetCount && !circuitBroken) {
+    while (!session.stopRequested && succeeded < targetCount && !circuitBroken) {
       const remainingNeed = targetCount - succeeded;
       const microTarget = Math.min(3, remainingNeed);
       const batchLimit = useAi ? 8 : Math.min(5, remainingNeed);
@@ -1090,7 +1177,7 @@ async function runThreadsAutoComment(options = {}) {
           'INFO',
           `[Auto-Comment] Luot SEARCH tu khoa "${kw}" (loc <= ${maxAgeHours}h, da comment ${succeeded}/${targetCount})...`
         );
-        updateLiveStatus({ state: 'running', action: `Đang tìm từ khóa: ${kw}`, source: `SEARCH:${kw}`, targetAuthor: '' }, `Tìm kiếm từ khóa: ${kw}`
+        updateLiveStatus(account.id, { state: 'running', action: `Đang tìm từ khóa: ${kw}`, source: `SEARCH:${kw}`, targetAuthor: '' }, `Tìm kiếm từ khóa: ${kw}`
         );
         addUniqueRound(
           await collectPostsFromPage(navPage, `SEARCH:${kw}`, selfUsername, batchLimit, {
@@ -1112,7 +1199,7 @@ async function runThreadsAutoComment(options = {}) {
           'INFO',
           `[Auto-Comment] Luot FEED trang chu (${useAi ? `AI ${DEFAULT_GEMINI_MODELS_FALLBACK.length}-model fallback` : `tu khoa: ${keywords.length || 'tat ca'}`}, da comment ${succeeded}/${targetCount})...`
         );
-        updateLiveStatus({ state: 'running', action: 'Đang lướt Newsfeed trang chủ...', source: 'FEED', targetAuthor: '' }, 'Lướt Newsfeed trang chủ'
+        updateLiveStatus(account.id, { state: 'running', action: 'Đang lướt Newsfeed trang chủ...', source: 'FEED', targetAuthor: '' }, 'Lướt Newsfeed trang chủ'
         );
         addUniqueRound(
           await collectPostsFromPage(navPage, 'FEED', selfUsername, batchLimit, {
@@ -1125,7 +1212,7 @@ async function runThreadsAutoComment(options = {}) {
       if (roundPool.length === 0) {
         emptyRounds += 1;
         await writeLog('WARN', `[Auto-Comment] Chua thay bai moi qua Tang 1 (lan ${emptyRounds}), tam nghi 10s...`);
-        await waitWithStop(10);
+        await waitWithStop(session, 10);
         continue;
       }
       emptyRounds = 0;
@@ -1163,7 +1250,7 @@ async function runThreadsAutoComment(options = {}) {
       }
 
       await writeLog('INFO', `[Auto-Comment] Micro-batch chot duoc ${microBatch.length} bai, bat dau comment ngay...`);
-      for (let i = 0; i < microBatch.length && !stopRequested && succeeded < targetCount; i += 1) {
+      for (let i = 0; i < microBatch.length && !session.stopRequested && succeeded < targetCount; i += 1) {
         const post = microBatch[i];
         const chosenTplIdx = Math.floor(Math.random() * templates.length);
         const rawTpl = templates[chosenTplIdx];
@@ -1180,7 +1267,7 @@ async function runThreadsAutoComment(options = {}) {
         if (!commentText && !hasMedia) continue;
 
         processed += 1;
-        progressState.phase = 'RUNNING';
+        session.progressState.phase = 'RUNNING';
         try {
           await commentOnPost(
             context,
@@ -1198,12 +1285,12 @@ async function runThreadsAutoComment(options = {}) {
           });
           consecutiveErrors = 0;
           succeeded += 1;
-          progressState.sessionDone = succeeded;
+          session.progressState.sessionDone = succeeded;
 
-          if (!dryRun && succeeded < targetCount && !stopRequested) {
+          if (!dryRun && succeeded < targetCount && !session.stopRequested) {
             const delaySec = Math.floor(Math.random() * (maxDelaySec - minDelaySec + 1)) + minDelaySec;
-            await writeLog('INFO', `[Auto-Comment] Cho gian cach ${delaySec}s truoc bai tiep theo...`);
-            await waitWithStop(delaySec);
+            await writeLog('INFO', `[Auto-Comment][${account.label}] Cho gian cach ${delaySec}s truoc bai tiep theo...`, account.id);
+            await waitWithStop(session, delaySec);
           }
         } catch (err) {
           consecutiveErrors += 1;
@@ -1228,23 +1315,37 @@ async function runThreadsAutoComment(options = {}) {
 
     await navPage.close().catch(() => {});
   } catch (outerErr) {
-    const oMsg = outerErr && outerErr.message ? outerErr.message : String(outerErr);
-    updateLiveStatus({ state: 'error', action: 'Lỗi phiên: ' + oMsg }, 'Lỗi: ' + oMsg);
-    await writeLog('ERROR', `[Auto-Comment] Loi nghiem trong trong phien chay: ${oMsg}`);
-    throw outerErr;
+    if (session.stopRequested) {
+      updateLiveStatus(account.id, { state: 'idle', action: 'Đã dừng theo yêu cầu người dùng.' }, 'Đã dừng phiên');
+      await writeLog('INFO', `[Auto-Comment][${account.label}] Da dung phien theo yeu cau nguoi dung.`, account.id);
+    } else {
+      const oMsg = outerErr && outerErr.message ? outerErr.message : String(outerErr);
+      updateLiveStatus(account.id, { state: 'error', action: 'Lỗi phiên: ' + oMsg }, 'Lỗi: ' + oMsg);
+      await writeLog('ERROR', `[Auto-Comment][${account.label}] Loi nghiem trong trong phien chay: ${oMsg}`, account.id);
+      throw outerErr;
+    }
   } finally {
-    await writeLog('INFO', `[Auto-Comment] Ket thuc phien chay: processed=${processed}, succeeded=${succeeded}, failed=${failed}, circuitBroken=${circuitBroken}`);
-    progressState.phase = 'IDLE';
-    progressState.waitSecondsLeft = 0;
-    await context.close().catch(() => {});
+    await writeLog('INFO', `[Auto-Comment][${account.label}] Ket thuc phien chay: processed=${processed}, succeeded=${succeeded}, failed=${failed}, circuitBroken=${circuitBroken}`, account.id);
+    session.running = false;
+    session.progressState.phase = 'IDLE';
+    session.progressState.waitSecondsLeft = 0;
+    if (session.liveStatus.state === 'running' || session.liveStatus.state === 'waiting' || session.liveStatus.state === 'stopping') {
+      updateLiveStatus(account.id, { state: 'idle', action: session.stopRequested ? 'Đã dừng theo yêu cầu người dùng.' : 'Đã hoàn tất phiên chạy.' });
+    }
+    const ctxRef = session.context || context;
+    session.context = null;
+    if (ctxRef) await ctxRef.close().catch(() => {});
   }
 
   return { processed, succeeded, failed, circuitBroken, dryRun };
 }
 
 module.exports = {
+  MAX_CONCURRENT_ACCOUNTS,
   DEFAULT_GEMINI_MODELS_FALLBACK,
   getGeminiModelStatus,
+  getRunningAccountIds,
+  isAccountRunning,
   runThreadsAutoComment,
   requestStopThreadsComment,
   getCommentWorkerProgress,

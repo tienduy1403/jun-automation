@@ -424,64 +424,292 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
 
     // Select Time (readonly input -> click de mo eds-react-time-picker, chon boi so 5 va bam Xac nhan)
     const [targetHour, targetMinute] = timeStr.split(':');
-    await timeInput.click({ force: true });
-    await humanDelay(500);
 
-    const timeConfirmBtn = page.getByRole('button', { name: 'Xác nhận' }).last();
-    await timeConfirmBtn.waitFor({ state: 'visible', timeout: 8000 });
-    const timePopover = timeConfirmBtn.locator(
-      'xpath=ancestor::div[contains(@class,"eds-react-popover") or contains(@class,"eds-popper")][1]'
-    );
-
-    const popBox = await timePopover.boundingBox();
-    if (!popBox) {
-      throw new Error('KHONG_LAY_DUOC_KICH_THUOC_TIME_PICKER: Popover Select Time khong co boundingBox.');
+    async function openTimePickerPopover() {
+      await timeInput.scrollIntoViewIfNeeded().catch(() => {});
+      await new Promise((r) => setTimeout(r, 200));
+      await timeInput.click({ force: true });
+      await humanDelay(450);
+      const confirmBtn = page.getByRole('button', { name: 'Xác nhận' }).last();
+      await confirmBtn.waitFor({ state: 'visible', timeout: 8000 });
+      const popover = confirmBtn.locator(
+        'xpath=ancestor::div[contains(@class,"eds-react-popover") or contains(@class,"eds-popper")][1]'
+      );
+      const box = await popover.boundingBox();
+      if (!box) {
+        throw new Error('KHONG_LAY_DUOC_KICH_THUOC_TIME_PICKER: Popover Select Time khong co boundingBox.');
+      }
+      return { confirmBtn, popover, box };
     }
 
-    async function scrollAndClickWheel(colX, text, preferLast = false) {
-      const locator = preferLast
-        ? timePopover.getByText(text, { exact: true }).last()
-        : timePopover.getByText(text, { exact: true }).first();
-
-      if (await locator.isVisible().catch(() => false)) {
-        await locator.click({ force: true });
-        return;
-      }
-
-      const upArrowY = popBox.y + 18;
-      const downArrowY = popBox.y + popBox.height - 52;
-
-      // Bam mui ten len (toi da 24 buoc)
-      for (let i = 0; i < 24; i += 1) {
-        await page.mouse.click(colX, upArrowY);
-        await new Promise((r) => setTimeout(r, 120));
-        if (await locator.isVisible().catch(() => false)) {
-          await locator.click({ force: true });
-          return;
+    async function readTimePickerSnapshot(popover) {
+      return await popover.evaluate((root) => {
+        const rootRect = root.getBoundingClientRect();
+        const midX = rootRect.left + rootRect.width / 2;
+        const cols = [[], []];
+        const active = [null, null];
+        for (const el of root.querySelectorAll('*')) {
+          if (el.children.length > 0) continue;
+          const txt = (el.textContent || '').trim();
+          if (!/^\d{2}$/.test(txt)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          const ci = (r.left + r.width / 2) <= midX ? 0 : 1;
+          if (r.bottom > rootRect.top && r.top < rootRect.bottom - 36) {
+            cols[ci].push(txt);
+          }
+          const host = el.closest('li, [role="option"], [class*="item"], [class*="cell"]') || el.parentElement || el;
+          const cls = `${el.className || ''} ${host.className || ''}`;
+          if (/active|selected|current/i.test(cls) || host.getAttribute('aria-selected') === 'true') {
+            active[ci] = txt;
+          }
         }
-      }
-      // Bam mui ten xuong (toi da 24 buoc)
-      for (let i = 0; i < 24; i += 1) {
-        await page.mouse.click(colX, downArrowY);
-        await new Promise((r) => setTimeout(r, 120));
-        if (await locator.isVisible().catch(() => false)) {
-          await locator.click({ force: true });
-          return;
-        }
-      }
-      throw new Error(`KHONG_TIM_THAY_MUC_TIME_PICKER: Khong tim thay "${text}" sau khi bam mui ten.`);
+        return { activeHour: active[0], activeMin: active[1], hourVis: cols[0], minVis: cols[1] };
+      }).catch(() => ({ activeHour: null, activeMin: null, hourVis: [], minVis: [] }));
     }
 
-    await scrollAndClickWheel(popBox.x + popBox.width * 0.3, targetHour, false);
-    await humanDelay(300);
-    await scrollAndClickWheel(popBox.x + popBox.width * 0.7, targetMinute, true);
-    await humanDelay(300);
+    async function selectColumnValue(popover, confirmBtn, popBox, colIndex, text) {
+      const colLabel = colIndex === 0 ? 'gio' : 'phut';
+      let stepsTried = 0;
 
-    await timeConfirmBtn.click();
-    await timeConfirmBtn.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-    await humanDelay(actionDelayMs);
+      // Helper: chi cuon scroller noi bo cua dung cot (TUYET DOI khong goi scrollIntoView lam dich window/Popper)
+      async function tryAlignAndClickInColumn() {
+        // Buoc A: tim phan tu trong dung cot va can giua ben trong scroller noi bo cua cot do
+        const aligned = await popover.evaluate((root, { targetText, colIdx }) => {
+          const rootRect = root.getBoundingClientRect();
+          if (!rootRect || rootRect.width === 0 || rootRect.height === 0) return { found: false, visible: [] };
+          const midX = rootRect.left + rootRect.width / 2;
+          const leafNumEls = [];
+          for (const el of root.querySelectorAll('*')) {
+            if (el.children.length > 0) continue;
+            const txt = (el.textContent || '').trim();
+            if (!/^\d{2}$/.test(txt)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 && r.height === 0) continue;
+            const cx = r.left + r.width / 2;
+            if ((colIdx === 0 && cx <= midX) || (colIdx === 1 && cx >= midX)) {
+              leafNumEls.push({ el, txt, r });
+            }
+          }
+          const visible = leafNumEls
+            .filter((x) => x.r.bottom > rootRect.top && x.r.top < rootRect.bottom - 36)
+            .map((x) => x.txt);
+          const match = leafNumEls.find((x) => x.txt === targetText);
+          if (!match) return { found: false, visible };
 
-    const actualTime = (await timeInput.inputValue().catch(() => '')).trim();
+          // Tim container cuon noi bo gan nhat nam BEN TRONG popover (khong bao gom window/body)
+          let scroller = match.el.parentElement;
+          while (scroller && scroller !== root && scroller !== document.body) {
+            if (scroller.scrollHeight > scroller.clientHeight + 2) break;
+            scroller = scroller.parentElement;
+          }
+          if (scroller && scroller !== root && scroller !== document.body && scroller.scrollHeight > scroller.clientHeight + 2) {
+            const sRect = scroller.getBoundingClientRect();
+            const eRect = match.el.getBoundingClientRect();
+            const delta = (eRect.top + eRect.height / 2) - (sRect.top + sRect.height / 2);
+            if (Math.abs(delta) > 2) {
+              scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight, scroller.scrollTop + delta));
+            }
+          }
+          return { found: true, visible };
+        }, { targetText: text, colIdx: colIndex }).catch(() => ({ found: false, visible: [] }));
+
+        if (!aligned.found) {
+          return { clicked: false, visible: aligned.visible || [] };
+        }
+
+        // Cho 150ms cho layout/scroll noi bo on dinh roi moi do lai toa do thuc te de click
+        await new Promise((r) => setTimeout(r, 150));
+
+        const targetPos = await popover.evaluate((root, { targetText, colIdx }) => {
+          const rootRect = root.getBoundingClientRect();
+          const midX = rootRect.left + rootRect.width / 2;
+          const footerTop = rootRect.bottom - 36;
+          for (const el of root.querySelectorAll('*')) {
+            if (el.children.length > 0) continue;
+            const txt = (el.textContent || '').trim();
+            if (txt !== targetText) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            const cx = r.left + r.width / 2;
+            const inCol = colIdx === 0 ? cx <= midX : cx >= midX;
+            if (!inCol) continue;
+            const inView = r.top >= rootRect.top + 4 && r.bottom <= footerTop;
+            return { ok: true, inView, x: cx, y: r.top + r.height / 2 };
+          }
+          return { ok: false, inView: false };
+        }, { targetText: text, colIdx: colIndex }).catch(() => ({ ok: false, inView: false }));
+
+        if (!targetPos.ok || !targetPos.inView) {
+          return { clicked: false, visible: aligned.visible || [] };
+        }
+
+        await page.mouse.click(targetPos.x, targetPos.y);
+        await new Promise((r) => setTimeout(r, 200));
+
+        // Xac nhan muc da duoc active/selected trong cot; neu chua, click truc tiep DOM item du phong 1 lan
+        const snap = await readTimePickerSnapshot(popover);
+        const activeVal = colIndex === 0 ? snap.activeHour : snap.activeMin;
+        if (activeVal && activeVal !== text) {
+          await popover.evaluate((root, { targetText, colIdx }) => {
+            const rootRect = root.getBoundingClientRect();
+            const midX = rootRect.left + rootRect.width / 2;
+            for (const el of root.querySelectorAll('*')) {
+              if (el.children.length > 0) continue;
+              if ((el.textContent || '').trim() !== targetText) continue;
+              const r = el.getBoundingClientRect();
+              const cx = r.left + r.width / 2;
+              if ((colIdx === 0 && cx <= midX) || (colIdx === 1 && cx >= midX)) {
+                const clickable = el.closest('li, [role="option"], button, [role="button"]') || el;
+                clickable.click();
+                break;
+              }
+            }
+          }, { targetText: text, colIdx: colIndex }).catch(() => {});
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        return { clicked: true, visible: aligned.visible || [] };
+      }
+
+      async function stepScrollColumn(deltaY) {
+        const scrolled = await popover.evaluate((root, { colIdx, dy }) => {
+          const rootRect = root.getBoundingClientRect();
+          const midX = rootRect.left + rootRect.width / 2;
+          const candidates = Array.from(root.querySelectorAll('*')).filter((el) => {
+            if (el.scrollHeight <= el.clientHeight + 2) return false;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) return false;
+            const cx = r.left + r.width / 2;
+            return colIdx === 0 ? cx <= midX : cx >= midX;
+          });
+          if (candidates.length === 0) return false;
+          candidates.sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width);
+          const scroller = candidates[0];
+          const prev = scroller.scrollTop;
+          scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight, prev + dy));
+          return scroller.scrollTop !== prev;
+        }, { colIdx: colIndex, dy: deltaY }).catch(() => false);
+        if (!scrolled) {
+          const curBox = await popover.boundingBox().catch(() => popBox);
+          const cx = curBox.x + curBox.width * (colIndex === 0 ? 0.3 : 0.7);
+          const cy = curBox.y + curBox.height * 0.45;
+          await page.mouse.move(cx, cy);
+          await page.mouse.wheel(0, deltaY);
+        }
+        await new Promise((r) => setTimeout(r, 200));
+      }
+
+      async function clickColumnArrow(direction) {
+        return await popover.evaluate((root, { colIdx, dir }) => {
+          const rootRect = root.getBoundingClientRect();
+          const midX = rootRect.left + rootRect.width / 2;
+          const footerTop = rootRect.bottom - 42;
+          const btns = Array.from(root.querySelectorAll('button, [role="button"], i, span, div')).filter((el) => {
+            const cls = String(el.className || '');
+            const isArrowLike = /arrow|chevron|up|down|prev|next|caret/i.test(cls) || (el.tagName === 'BUTTON' && el.querySelector('svg'));
+            if (!isArrowLike) return false;
+            if (el.disabled || el.getAttribute('aria-disabled') === 'true' || /disabled/i.test(cls)) return false;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0 || r.bottom > footerTop) return false;
+            const cx = r.left + r.width / 2;
+            const inCol = colIdx === 0 ? cx <= midX : cx >= midX;
+            if (!inCol) return false;
+            return dir === 'down' ? r.top > rootRect.top + rootRect.height * 0.45 : r.bottom < rootRect.top + rootRect.height * 0.45;
+          });
+          if (btns.length === 0) return false;
+          btns[0].click();
+          return true;
+        }, { colIdx: colIndex, dir: direction }).catch(() => false);
+      }
+
+      let lastVisible = [];
+      let attempt = await tryAlignAndClickInColumn();
+      lastVisible = attempt.visible;
+      if (attempt.clicked) return;
+
+      const maxSteps = colIndex === 0 ? 24 : 18;
+      for (const dirSign of [1, -1]) {
+        let unchangedStreak = 0;
+        let prevSig = lastVisible.join(',');
+        for (let i = 0; i < maxSteps; i += 1) {
+          if (!(await confirmBtn.isVisible().catch(() => false))) break;
+          stepsTried += 1;
+          await stepScrollColumn(dirSign * 110);
+          attempt = await tryAlignAndClickInColumn();
+          lastVisible = attempt.visible;
+          if (attempt.clicked) return;
+          const curSig = lastVisible.join(',');
+          if (curSig === prevSig) {
+            unchangedStreak += 1;
+            if (unchangedStreak >= 2) break;
+          } else {
+            unchangedStreak = 0;
+            prevSig = curSig;
+          }
+        }
+      }
+
+      for (const dir of ['down', 'up']) {
+        let unchangedStreak = 0;
+        let prevSig = lastVisible.join(',');
+        for (let i = 0; i < maxSteps; i += 1) {
+          if (!(await confirmBtn.isVisible().catch(() => false))) break;
+          const clickedArrow = await clickColumnArrow(dir);
+          if (!clickedArrow) break;
+          stepsTried += 1;
+          await new Promise((r) => setTimeout(r, 200));
+          attempt = await tryAlignAndClickInColumn();
+          lastVisible = attempt.visible;
+          if (attempt.clicked) return;
+          const curSig = lastVisible.join(',');
+          if (curSig === prevSig) {
+            unchangedStreak += 1;
+            if (unchangedStreak >= 2) break;
+          } else {
+            unchangedStreak = 0;
+            prevSig = curSig;
+          }
+        }
+      }
+
+      const visibleSummary = lastVisible.length > 0
+        ? `${lastVisible[0]}..${lastVisible[lastVisible.length - 1]}`
+        : 'khong thay gia tri nao';
+      throw new Error(
+        `KHONG_TIM_THAY_MUC_TIME_PICKER: Khong tim thay "${text}" (cot ${colLabel}, da thu ${stepsTried} buoc, dang thay: ${visibleSummary}).`
+      );
+    }
+
+    let actualTime = '';
+    for (let round = 1; round <= 2; round += 1) {
+      const { confirmBtn: timeConfirmBtn, popover: timePopover, box: popBox } = await openTimePickerPopover();
+      const snapOpen = await readTimePickerSnapshot(timePopover);
+      const valOpen = (await timeInput.inputValue().catch(() => '')).trim();
+      await writeLog('INFO', `[TIME-PICKER][lan ${round}] Mo popup (muc tieu ${timeStr}): active=${snapOpen.activeHour || '?'} : ${snapOpen.activeMin || '?'}, input="${valOpen}"`);
+
+      await selectColumnValue(timePopover, timeConfirmBtn, popBox, 0, targetHour);
+      await humanDelay(250);
+      const snapAfterHour = await readTimePickerSnapshot(timePopover);
+      const valAfterHour = (await timeInput.inputValue().catch(() => '')).trim();
+      await writeLog('INFO', `[TIME-PICKER][lan ${round}] Sau chon gio "${targetHour}": active=${snapAfterHour.activeHour || '?'} : ${snapAfterHour.activeMin || '?'}, input="${valAfterHour}"`);
+
+      await selectColumnValue(timePopover, timeConfirmBtn, popBox, 1, targetMinute);
+      await humanDelay(250);
+      const snapAfterMin = await readTimePickerSnapshot(timePopover);
+      const valAfterMin = (await timeInput.inputValue().catch(() => '')).trim();
+      await writeLog('INFO', `[TIME-PICKER][lan ${round}] Sau chon phut "${targetMinute}": active=${snapAfterMin.activeHour || '?'} : ${snapAfterMin.activeMin || '?'}, input="${valAfterMin}"`);
+
+      await timeConfirmBtn.click();
+      await timeConfirmBtn.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+      await humanDelay(350);
+
+      actualTime = (await timeInput.inputValue().catch(() => '')).trim();
+      if (actualTime === timeStr) break;
+      if (round === 1) {
+        await writeLog('WARN', `[TIME-PICKER] Select Time dang la "${actualTime}" (ky vong "${timeStr}") -> mo lai chon lai 1 lan...`);
+      }
+    }
+
     if (actualTime !== timeStr) {
       throw new Error(`CHUA_CAP_NHAT_GIO_HEN: Ky vong "${timeStr}" nhung Select Time dang la "${actualTime}".`);
     }

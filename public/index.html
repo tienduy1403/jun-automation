@@ -96,6 +96,33 @@
     }
     .shots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .shots a { font-size: 12px; color: var(--primary); text-decoration: none; border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px; }
+    #tab-shopee { padding-bottom: 110px; }
+    .shopee-sticky-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.08);
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    }
+    .shopee-sticky-bar-inner {
+      max-width: 1208px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    @media (max-width: 500px) {
+      #tab-shopee { padding-bottom: calc(150px + env(safe-area-inset-bottom)) !important; }
+      .shopee-sticky-bar { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+      .shopee-sticky-bar-inner { gap: 6px; }
+      .shopee-sticky-bar-inner button { padding: 7px 10px; font-size: 12px; }
+    }
     #tab-threads-comment { padding-bottom: 90px; }
     .threads-comment-sticky-bar {
       position: fixed;
@@ -409,13 +436,15 @@
         </div>
         <div id="shopee_liveRecent" style="margin-top:6px;font-size:12px;color:#4b5563;line-height:1.45;"></div>
       </div>
-      <div class="row-actions">
-        <button type="button" class="warn" id="btnDryRun" onclick="triggerRun(true)">Chạy thử 1 video (Dry Run)</button>
-        <button type="button" class="success" id="btnRealRun" onclick="triggerRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
-        <button type="button" class="outline" id="btnShopeeStop" onclick="stopShopeeWorker(false)">Dừng</button>
-        <button type="button" class="outline" id="btnShopeeForceStop" style="border-color:#dc2626;color:#dc2626;" onclick="stopShopeeWorker(true)">Bắt buộc dừng</button>
-        <button type="button" class="outline" onclick="resetShopeeStatus()">Làm mới trạng thái</button>
-        <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openShopeeLogin()">Đăng nhập lại</button>
+      <div class="shopee-sticky-bar">
+        <div class="shopee-sticky-bar-inner">
+          <button type="button" class="warn" id="btnDryRun" onclick="triggerRun(true)">Chạy thử 1 video (Dry Run)</button>
+          <button type="button" class="success" id="btnRealRun" onclick="triggerRun(false)">Bắt đầu chạy thật hàng đợi (Run Queue)</button>
+          <button type="button" class="outline" id="btnShopeeStop" onclick="stopShopeeWorker(false)">Dừng</button>
+          <button type="button" class="outline" id="btnShopeeForceStop" style="border-color:#dc2626;color:#dc2626;" onclick="stopShopeeWorker(true)">Bắt buộc dừng</button>
+          <button type="button" class="outline" onclick="resetShopeeStatus()">Làm mới trạng thái</button>
+          <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openShopeeLogin()">Đăng nhập lại</button>
+        </div>
       </div>
       <div style="margin-top:12px;">
         <label>Ảnh chụp kiểm tra / lỗi mới nhất trong logs/</label>
@@ -1299,17 +1328,36 @@
     }
 
     async function reschedulePending() {
-      const startVal = document.getElementById('startTime').value;
-      const startTime = startVal ? `${startVal}:00+07:00` : undefined;
-      const res = await fetch('/api/reschedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startTime })
-      });
-      const data = await res.json();
-      if (!res.ok) return showToast(`Lỗi chia lại lịch: ${data.error}`);
-      showToast(`Đã chia lại lịch cho ${data.rescheduledCount} video PENDING.`);
-      await loadState();
+      try {
+        const startVal = String(document.getElementById('startTime')?.value || '').trim();
+        let startTime;
+        if (startVal) {
+          startTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(startVal)
+            ? `${startVal.slice(0, 19)}+07:00`
+            : `${startVal}:00+07:00`;
+        }
+        const intervalMinutesMin = Number(document.getElementById('intervalMinutesMin')?.value);
+        const intervalMinutesMax = Number(document.getElementById('intervalMinutesMax')?.value);
+        const jitterMinutesMax = Number(document.getElementById('jitterMinutesMax')?.value);
+        const res = await fetch('/api/reschedule', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            startTime,
+            intervalMinutesMin: Number.isFinite(intervalMinutesMin) ? intervalMinutesMin : undefined,
+            intervalMinutesMax: Number.isFinite(intervalMinutesMax) ? intervalMinutesMax : undefined,
+            jitterMinutesMax: Number.isFinite(jitterMinutesMax) ? jitterMinutesMax : undefined
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(`Lỗi chia lại lịch: ${data.error || res.statusText}`);
+        window.shopeeQueueDirty = false;
+        await loadState();
+        renderQueue();
+        showToast(`Đã chia lại lịch cho ${data.rescheduledCount || 0} video PENDING.`);
+      } catch (err) {
+        showToast(`Lỗi chia lại lịch: ${err.message}`);
+      }
     }
 
     async function loadState(options = {}) {
@@ -2984,9 +3032,12 @@
         const limit = Number(acc?.dailyLimit) || 0;
         return limit > 0 && done >= limit;
       };
-      const runningId = tcState.runningAccountId || null;
+      const runningIds = Array.isArray(tcState.runningAccountIds)
+        ? tcState.runningAccountIds
+        : (tcState.runningAccountId ? [tcState.runningAccountId] : []);
+      const maxConc = Number(tcState.maxConcurrentAccounts) || 2;
       sel.innerHTML = tcAccounts.map((acc) => {
-        const isRun = runningId && runningId === acc.id;
+        const isRun = runningIds.includes(acc.id);
         const tag = acc.id === 'default' ? 'Mặc định' : (acc.useSharedCampaign !== false ? 'Chung' : 'Riêng');
         const counterStr = formatAccCounter(acc);
         const text = `${isRun ? '🟢 ' : ''}${acc.label} (${counterStr} • ${tag})`;
@@ -2997,7 +3048,7 @@
       if (cardsEl) {
         cardsEl.innerHTML = tcAccounts.map((acc) => {
           const isSel = acc.id === selectedTcAccountId;
-          const isRun = Boolean(runningId && runningId === acc.id);
+          const isRun = runningIds.includes(acc.id);
           const reached = isLimitReached(acc);
           const counterStr = formatAccCounter(acc);
           const cardBorder = isSel ? '2px solid var(--primary)' : '1px solid #d1d5db';
@@ -3015,14 +3066,17 @@
 
       const cur = getSelectedTcAccount();
       const isCurDefault = cur.id === 'default';
-      const isCurRunning = Boolean(runningId && runningId === cur.id);
+      const isCurRunning = runningIds.includes(cur.id);
       if (runBadge) {
-        if (runningId) {
-          const runAcc = tcAccounts.find((a) => a.id === runningId);
-          runBadge.textContent = `Đang chạy: ${runAcc ? runAcc.label : runningId}`;
+        if (runningIds.length > 0) {
+          const labels = runningIds.map((rid) => {
+            const runAcc = tcAccounts.find((a) => a.id === rid);
+            return runAcc ? runAcc.label : rid;
+          });
+          runBadge.textContent = `Đang chạy (${runningIds.length}/${maxConc}): ${labels.join(', ')}`;
           runBadge.style.color = '#059669';
         } else {
-          runBadge.textContent = 'Không có nick nào đang chạy';
+          runBadge.textContent = `Không có nick nào đang chạy (tối đa ${maxConc} nick song song)`;
           runBadge.style.color = '#6b7280';
         }
       }
@@ -3054,15 +3108,14 @@
         const curCounter = formatAccCounter(cur);
         const curReached = isLimitReached(cur);
         let labelHtml = `Đang chọn: <span style="color:var(--primary);">${escapeHtml(cur.label || 'Nick chính')}</span> (${escapeHtml(curCounter)})`;
-        if (runningId) {
-          const runAcc = tcAccounts.find((a) => a.id === runningId);
-          const runName = runAcc ? runAcc.label : runningId;
+        if (runningIds.length > 0) {
           const waitSec = Number(tcState && tcState.progress && tcState.progress.waitSecondsLeft);
-          const countdownSuffix = Number.isFinite(waitSec) && waitSec > 0 ? ` (${Math.ceil(waitSec)}s)` : '';
-          if (runningId === cur.id) {
-            labelHtml += ` <span style="color:#059669;">• Đang chạy${countdownSuffix}</span>`;
+          const countdownSuffix = isCurRunning && Number.isFinite(waitSec) && waitSec > 0 ? ` (${Math.ceil(waitSec)}s)` : '';
+          if (isCurRunning) {
+            labelHtml += ` <span style="color:#059669;">• Đang chạy (${runningIds.length}/${maxConc})${countdownSuffix}</span>`;
           } else {
-            labelHtml += ` <span style="color:#d97706;">• Đang chạy: ${escapeHtml(runName)}${countdownSuffix}</span>`;
+            const names = runningIds.map((rid) => { const a = tcAccounts.find((x) => x.id === rid); return a ? a.label : rid; }).join(', ');
+            labelHtml += ` <span style="color:#d97706;">• Đang chạy (${runningIds.length}/${maxConc}): ${escapeHtml(names)}</span>`;
           }
         }
         stickyBadge.innerHTML = labelHtml;
@@ -3203,11 +3256,26 @@
         `Hôm nay: ${tcState.todayCount || 0} / ${c.maxCommentsPerDay || 30} | ${statusText}`;
 
       const btnReal = document.getElementById('tc_btnRealRun');
-      if (tcState.threadsBusy || tcState.threadsCommentRunning) {
-        if (btnReal) btnReal.disabled = true;
+      const runningIdsList = Array.isArray(tcState.runningAccountIds)
+        ? tcState.runningAccountIds
+        : (tcState.runningAccountId ? [tcState.runningAccountId] : []);
+      const maxConcLimit = Number(tcState.maxConcurrentAccounts) || 2;
+      const isThisRunning = Boolean(tcState.threadsCommentRunning);
+      const isAtMaxConc = !isThisRunning && runningIdsList.length >= maxConcLimit;
+      const anyRunning = Boolean(tcState.anyThreadsCommentRunning) || runningIdsList.length > 0 || isThisRunning;
+      if (btnReal) {
+        btnReal.disabled = Boolean(isThisRunning || tcState.threadsBusy || isAtMaxConc);
+        if (isAtMaxConc) {
+          btnReal.title = `Đã đạt giới hạn tối đa ${maxConcLimit} tài khoản chạy song song. Hãy dừng bớt 1 tài khoản trước.`;
+        } else if (isThisRunning) {
+          btnReal.title = 'Tài khoản này đang chạy.';
+        } else {
+          btnReal.title = '';
+        }
+      }
+      if (anyRunning || tcState.threadsBusy) {
         if (!tcPollTimer) tcPollTimer = setInterval(() => loadTcState({ preserveForm: true }), 3000);
       } else {
-        if (btnReal) btnReal.disabled = false;
         if (tcPollTimer) { clearInterval(tcPollTimer); tcPollTimer = null; }
       }
 
@@ -3315,8 +3383,13 @@
     }
 
     async function stopTcRun() {
-      await fetch('/api/threads-comment/stop', { method: 'POST' });
-      showToast('Đã gửi tín hiệu dừng khẩn cấp.');
+      const cur = getSelectedTcAccount();
+      await fetch('/api/threads-comment/stop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: selectedTcAccountId })
+      });
+      showToast(`Đã gửi tín hiệu dừng khẩn cấp cho "${cur.label}".`);
       await loadTcState();
     }
 

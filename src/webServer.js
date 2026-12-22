@@ -80,6 +80,7 @@ const {
   saveCommentMediaBase64
 } = require('./threadsCommentManager');
 const {
+  MAX_CONCURRENT_ACCOUNTS,
   DEFAULT_GEMINI_MODELS_FALLBACK,
   getGeminiModelStatus,
   runThreadsAutoComment,
@@ -109,6 +110,32 @@ let chiakiLastResult = null;
 let chiakiLastError = null;
 let threadsReloginContext = null;
 const threadsCommentReloginContexts = new Map();
+const threadsCommentRuns = new Map();
+const threadsCommentLastStateByAccount = new Map();
+
+function getThreadsCommentRunningAccountIds() {
+  return Array.from(threadsCommentRuns.keys());
+}
+
+function syncThreadsCommentChannelState() {
+  const runs = Array.from(threadsCommentRuns.values());
+  const st = channelStates.threadsComment;
+  st.running = runs.length > 0;
+  st.accountIds = runs.map((r) => r.accountId);
+  st.accountId = runs[0] ? runs[0].accountId : null;
+  st.accountLabel = runs.map((r) => r.accountLabel).filter(Boolean).join(', ');
+  st.mode = runs.length > 0 ? runs.map((r) => r.mode).join(' | ') : null;
+  if (runs.length > 0 && !st.startedAt) st.startedAt = runs[0].startedAt;
+  if (runs.length === 0) st.startedAt = null;
+}
+
+function getThreadsCommentWorkerStateForAccount(accountId) {
+  const active = threadsCommentRuns.get(accountId);
+  if (active) return { ...active };
+  const last = threadsCommentLastStateByAccount.get(accountId);
+  if (last) return { ...last, running: false };
+  return { running: false, accountId, mode: null, startedAt: null, lastResult: null, lastError: null };
+}
 let fbReloginContext = null;
 let igReloginContext = null;
 let chiakiReloginContext = null;
@@ -452,7 +479,12 @@ function getRunningChannelsList() {
 
     if (req.method === 'POST' && urlPath === '/api/reschedule') {
       const body = await readJsonBody(req).catch(() => ({}));
-      const result = await reschedulePendingJobs(body.startTime);
+      const result = await reschedulePendingJobs({
+        startTime: body.startTime,
+        intervalMinutesMin: body.intervalMinutesMin,
+        intervalMinutesMax: body.intervalMinutesMax,
+        jitterMinutesMax: body.jitterMinutesMax
+      });
       sendJson(res, 200, { ok: true, ...result });
       return;
     }
@@ -521,7 +553,7 @@ function getRunningChannelsList() {
     }
 
     if (req.method === 'POST' && urlPath === '/api/threads/relogin') {
-      if (channelStates.threads.running || channelStates.threadsComment.running) {
+      if (channelStates.threads.running || threadsCommentRuns.has('default')) {
         sendJson(res, 409, { error: 'Tác vụ Threads (đăng bài hoặc Auto-Comment) đang chạy. Vui lòng bấm Dừng trước khi đăng nhập lại.' });
         return;
       }
@@ -580,7 +612,7 @@ function getRunningChannelsList() {
         listRecentScreenshots()
       ]);
       const threadsRunning = channelStates.threads.running;
-      const threadsBusy = channelStates.threads.running || channelStates.threadsComment.running;
+      const threadsBusy = channelStates.threads.running || threadsCommentRuns.has('default');
       sendJson(res, 200, { campaign, queue, workerState: channelStates.threads, threadsRunning, threadsBusy, screenshots });
       return;
     }
@@ -1166,10 +1198,13 @@ function getRunningChannelsList() {
 
     if (req.method === 'GET' && urlPath === '/api/threads-comment/accounts') {
       const accounts = await getCommentAccountsWithStats();
-      const runningAccountId = channelStates.threadsComment.running
-        ? (channelStates.threadsComment.accountId || 'default')
-        : null;
-      sendJson(res, 200, { accounts, runningAccountId });
+      const runningAccountIds = getThreadsCommentRunningAccountIds();
+      sendJson(res, 200, {
+        accounts,
+        runningAccountId: runningAccountIds[0] || null,
+        runningAccountIds,
+        maxConcurrentAccounts: MAX_CONCURRENT_ACCOUNTS
+      });
       return;
     }
 
@@ -1204,11 +1239,9 @@ function getRunningChannelsList() {
         return;
       }
       if (req.method === 'DELETE') {
-        const runningAccountId = channelStates.threadsComment.running
-          ? (channelStates.threadsComment.accountId || 'default')
-          : null;
+        const runningAccountIds = getThreadsCommentRunningAccountIds();
         try {
-          const result = await deleteCommentAccount(accId, runningAccountId);
+          const result = await deleteCommentAccount(accId, runningAccountIds);
           sendJson(res, 200, result);
         } catch (err) {
           sendJson(res, 400, { error: err.message });
@@ -1228,7 +1261,7 @@ function getRunningChannelsList() {
         sendJson(res, 404, { error: err.message });
         return;
       }
-      if (channelStates.threadsComment.running && (channelStates.threadsComment.accountId || 'default') === account.id) {
+      if (threadsCommentRuns.has(account.id)) {
         sendJson(res, 409, { error: `Tài khoản "${account.label}" đang chạy Auto-Comment. Vui lòng bấm Dừng trước khi đăng nhập lại.` });
         return;
       }
@@ -1296,9 +1329,15 @@ function getRunningChannelsList() {
         readCommentHistory(),
         countTodayComments(account.id)
       ]);
-      const threadsCommentRunning = channelStates.threadsComment.running;
-      const runningAccountId = threadsCommentRunning ? (channelStates.threadsComment.accountId || 'default') : null;
-      const threadsBusy = threadsCommentRunning || (channelStates.threads.running && account.profileDir === THREADS_DEFAULT_PROFILE_DIR);
+      const runningAccountIds = getThreadsCommentRunningAccountIds();
+      const isThisAccountRunning = threadsCommentRuns.has(account.id);
+      const anyThreadsCommentRunning = runningAccountIds.length > 0;
+      const runningAccountId = runningAccountIds[0] || null;
+      const atConcurrencyLimit = !isThisAccountRunning && runningAccountIds.length >= MAX_CONCURRENT_ACCOUNTS;
+      const threadsBusy =
+        isThisAccountRunning ||
+        atConcurrencyLimit ||
+        (channelStates.threads.running && account.profileDir === THREADS_DEFAULT_PROFILE_DIR);
       const geminiModels = Array.isArray(config?.aiModelsFallback) && config.aiModelsFallback.length > 0
         ? [...config.aiModelsFallback]
         : [...DEFAULT_GEMINI_MODELS_FALLBACK];
@@ -1306,16 +1345,19 @@ function getRunningChannelsList() {
         account,
         accounts,
         runningAccountId,
+        runningAccountIds,
+        maxConcurrentAccounts: MAX_CONCURRENT_ACCOUNTS,
         config,
         geminiModels,
         geminiModelStatus: getGeminiModelStatus(account.id),
         history,
         todayCount,
-        threadsCommentRunning,
+        threadsCommentRunning: isThisAccountRunning,
+        anyThreadsCommentRunning,
         threadsBusy,
-        progress: getCommentWorkerProgress(),
-        liveStatus: getCommentLiveStatus(),
-        workerState: channelStates.threadsComment
+        progress: getCommentWorkerProgress(account.id),
+        liveStatus: getCommentLiveStatus(account.id),
+        workerState: getThreadsCommentWorkerStateForAccount(account.id)
       });
       return;
     }
@@ -1388,8 +1430,16 @@ function getRunningChannelsList() {
     }
 
     if (req.method === 'POST' && urlPath === '/api/threads-comment/stop') {
-      requestStopThreadsComment();
-      sendJson(res, 200, { ok: true, message: 'Da gui tin hieu dung khan cap.' });
+      const body = await readJsonBody(req).catch(() => ({}));
+      const reqUrl = new URL(req.url || '/', 'http://localhost');
+      const rawAccId = (body?.accountId || reqUrl.searchParams.get('accountId') || '').trim();
+      const stoppedIds = requestStopThreadsComment(rawAccId || null);
+      sendJson(res, 200, {
+        ok: true,
+        accountId: rawAccId || null,
+        stoppedAccountIds: stoppedIds,
+        message: rawAccId ? `Đã gửi tín hiệu dừng khẩn cấp cho ${rawAccId}.` : 'Đã gửi tín hiệu dừng khẩn cấp.'
+      });
       return;
     }
 
@@ -1404,10 +1454,24 @@ function getRunningChannelsList() {
         sendJson(res, 404, { error: err.message });
         return;
       }
-      if (channelStates.threadsComment.running) {
-        const runningLabel = channelStates.threadsComment.accountLabel || channelStates.threadsComment.accountId || 'một tài khoản khác';
-        sendJson(res, 409, { error: `Đang có tài khoản "${runningLabel}" chạy Auto-Comment. Vui lòng bấm Dừng trước khi chạy tài khoản mới.` });
+      if (threadsCommentRuns.has(account.id)) {
+        sendJson(res, 409, { error: `Tài khoản "${account.label}" đang chạy Auto-Comment rồi.` });
         return;
+      }
+      if (threadsCommentReloginContexts.has(account.id)) {
+        sendJson(res, 409, { error: `Tài khoản "${account.label}" đang mở cửa sổ Đăng nhập lại Threads. Hãy đóng cửa sổ đó trước khi chạy.` });
+        return;
+      }
+      if (threadsCommentRuns.size >= MAX_CONCURRENT_ACCOUNTS) {
+        sendJson(res, 409, { error: `Đã đạt giới hạn tối đa ${MAX_CONCURRENT_ACCOUNTS} tài khoản chạy song song. Hãy dừng bớt 1 tài khoản trước.` });
+        return;
+      }
+      const normProfileDir = path.resolve(account.profileDir || THREADS_DEFAULT_PROFILE_DIR).toLowerCase();
+      for (const activeRun of threadsCommentRuns.values()) {
+        if (activeRun.profileDir === normProfileDir) {
+          sendJson(res, 409, { error: `Tài khoản "${account.label}" dùng chung Chrome profile với "${activeRun.accountLabel}" đang chạy.` });
+          return;
+        }
       }
       if (channelStates.threads.running && account.profileDir === THREADS_DEFAULT_PROFILE_DIR) {
         sendJson(res, 409, { error: 'Tab Threads đăng bài đang sử dụng chung profile mặc định. Vui lòng đợi hoặc bấm Dừng trước.' });
@@ -1426,18 +1490,34 @@ function getRunningChannelsList() {
       }
       const dryRun = Boolean(body.dryRun);
       const limit = body.limit ? Number(body.limit) : undefined;
-      const st = channelStates.threadsComment;
-      st.running = true;
-      st.accountId = account.id;
-      st.accountLabel = account.label;
-      st.mode = dryRun ? `THREADS_COMMENT DRY-RUN (${account.label})` : `THREADS_COMMENT REAL (${account.label})`;
-      st.startedAt = new Date().toISOString();
-      st.lastError = null;
+      const runState = {
+        running: true,
+        accountId: account.id,
+        accountLabel: account.label,
+        profileDir: normProfileDir,
+        mode: dryRun ? `THREADS_COMMENT DRY-RUN (${account.label})` : `THREADS_COMMENT REAL (${account.label})`,
+        startedAt: new Date().toISOString(),
+        lastResult: null,
+        lastError: null
+      };
+      threadsCommentRuns.set(account.id, runState);
+      threadsCommentLastStateByAccount.set(account.id, runState);
+      syncThreadsCommentChannelState();
       runThreadsAutoComment({ dryRun, limit, accountId: account.id })
-        .then((result) => { st.lastResult = result; })
-        .catch((err) => { st.lastError = err.message; })
-        .finally(() => { st.running = false; st.accountId = null; st.accountLabel = ''; });
-      sendJson(res, 202, { ok: true, workerState: st });
+        .then((result) => { runState.lastResult = result; })
+        .catch((err) => { runState.lastError = err.message; })
+        .finally(() => {
+          runState.running = false;
+          threadsCommentRuns.delete(account.id);
+          threadsCommentLastStateByAccount.set(account.id, { ...runState, running: false });
+          syncThreadsCommentChannelState();
+        });
+      sendJson(res, 202, {
+        ok: true,
+        workerState: runState,
+        runningAccountIds: getThreadsCommentRunningAccountIds(),
+        maxConcurrentAccounts: MAX_CONCURRENT_ACCOUNTS
+      });
       return;
     }
 

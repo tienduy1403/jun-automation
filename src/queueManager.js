@@ -335,17 +335,24 @@ function getMinValidStartTimeMs(nowMs = Date.now()) {
  * Reschedule all non-DONE jobs in data/queue.json starting from customStartTime
  * (automatically bumped to at least now + 30m rounded to 5m if in the past).
  */
-async function reschedulePendingJobs(customStartTime) {
+async function reschedulePendingJobs(customStartOrOpts) {
   const campaign = await loadCampaignConfig();
   const queue = await readQueue();
+  const opts = customStartOrOpts && typeof customStartOrOpts === 'object'
+    ? customStartOrOpts
+    : { startTime: customStartOrOpts };
 
   const minStartMs = getMinValidStartTimeMs();
-  const requestedMs = customStartTime ? new Date(customStartTime).getTime() : NaN;
+  const requestedMs = opts.startTime ? new Date(opts.startTime).getTime() : NaN;
   const startMs = !Number.isNaN(requestedMs) && requestedMs >= minStartMs ? requestedMs : minStartMs;
 
-  const minInterval = Number.isFinite(campaign.intervalMinutesMin) ? campaign.intervalMinutesMin : 60;
-  const maxInterval = Number.isFinite(campaign.intervalMinutesMax) ? campaign.intervalMinutesMax : 120;
-  const maxJitter = Number.isFinite(campaign.jitterMinutesMax) ? campaign.jitterMinutesMax : 8;
+  const reqMin = Number(opts.intervalMinutesMin);
+  const reqMax = Number(opts.intervalMinutesMax);
+  const reqJitter = Number(opts.jitterMinutesMax);
+  const minInterval = Number.isFinite(reqMin) && reqMin > 0 ? reqMin : (Number.isFinite(campaign.intervalMinutesMin) ? campaign.intervalMinutesMin : 60);
+  const maxIntervalRaw = Number.isFinite(reqMax) && reqMax > 0 ? reqMax : (Number.isFinite(campaign.intervalMinutesMax) ? campaign.intervalMinutesMax : 120);
+  const maxInterval = Math.max(minInterval, maxIntervalRaw);
+  const maxJitter = Number.isFinite(reqJitter) && reqJitter >= 0 ? reqJitter : (Number.isFinite(campaign.jitterMinutesMax) ? campaign.jitterMinutesMax : 8);
 
   const fiveMinMs = 5 * 60 * 1000;
   let cursorMs = startMs;
@@ -354,7 +361,7 @@ async function reschedulePendingJobs(customStartTime) {
   const nowIso = toLocalISOString(new Date());
 
   const nextQueue = queue.map((job) => {
-    if (job.status === 'DONE') {
+    if (String(job.status || '').toUpperCase() !== 'PENDING') {
       return job;
     }
 
