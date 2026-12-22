@@ -63,7 +63,7 @@ const {
   reschedulePendingYoutubeJobs,
   resetFailedYoutubeToPending
 } = require('./youtubeQueueManager');
-const { runYoutubeQueue } = require('./youtubeWorker');
+const { YT_PROFILE_DIR, runYoutubeLogin, runYoutubeQueue } = require('./youtubeWorker');
 const {
   THREADS_DEFAULT_PROFILE_DIR,
   loadCommentAccounts,
@@ -80,6 +80,8 @@ const {
   saveCommentMediaBase64
 } = require('./threadsCommentManager');
 const {
+  DEFAULT_GEMINI_MODELS_FALLBACK,
+  getGeminiModelStatus,
   runThreadsAutoComment,
   requestStopThreadsComment,
   getCommentWorkerProgress,
@@ -1125,6 +1127,25 @@ function getRunningChannelsList() {
       return;
     }
 
+    if (req.method === 'POST' && urlPath === '/api/youtube/relogin') {
+      if (channelStates.youtube.running) {
+        sendJson(res, 409, { error: 'Kênh YouTube Shorts đang chạy. Hãy đợi chạy xong hoặc dừng trước khi đăng nhập lại.' });
+        return;
+      }
+      try {
+        console.log(`[youtube:relogin] Dang mo Chrome dang nhap lai YouTube Studio voi profile: ${YT_PROFILE_DIR}`);
+        await runYoutubeLogin();
+        sendJson(res, 200, {
+          ok: true,
+          profileDir: YT_PROFILE_DIR,
+          message: 'Đã mở cửa sổ Google Chrome tới YouTube Studio. Hãy đăng nhập Google & chọn đúng kênh YouTube rồi quay lại chạy.'
+        });
+      } catch (err) {
+        sendJson(res, 500, { error: `Không mở được Chrome YouTube (${YT_PROFILE_DIR}): ${err.message}` });
+      }
+      return;
+    }
+
     if (req.method === 'POST' && urlPath === '/api/shopee/stop') {
       const body = await readJsonBody(req).catch(() => ({}));
       const force = Boolean(body && body.force);
@@ -1278,11 +1299,16 @@ function getRunningChannelsList() {
       const threadsCommentRunning = channelStates.threadsComment.running;
       const runningAccountId = threadsCommentRunning ? (channelStates.threadsComment.accountId || 'default') : null;
       const threadsBusy = threadsCommentRunning || (channelStates.threads.running && account.profileDir === THREADS_DEFAULT_PROFILE_DIR);
+      const geminiModels = Array.isArray(config?.aiModelsFallback) && config.aiModelsFallback.length > 0
+        ? [...config.aiModelsFallback]
+        : [...DEFAULT_GEMINI_MODELS_FALLBACK];
       sendJson(res, 200, {
         account,
         accounts,
         runningAccountId,
         config,
+        geminiModels,
+        geminiModelStatus: getGeminiModelStatus(account.id),
         history,
         todayCount,
         threadsCommentRunning,

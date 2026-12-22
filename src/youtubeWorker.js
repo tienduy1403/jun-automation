@@ -113,6 +113,61 @@ async function runYoutubeLogin() {
   console.log('[youtube:login] Ban co the de nguyen cua so do hoac dong lai deu duoc, sau do chay npm run youtube:run:dry.');
 }
 
+function findBackendNodeIdInCdpTree(node, predicate) {
+  if (!node || typeof node !== 'object') return null;
+  if (predicate(node) && node.backendNodeId) return node.backendNodeId;
+  const lists = [node.children, node.shadowRoots];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const child of list) {
+      const found = findBackendNodeIdInCdpTree(child, predicate);
+      if (found) return found;
+    }
+  }
+  if (node.contentDocument) {
+    const found = findBackendNodeIdInCdpTree(node.contentDocument, predicate);
+    if (found) return found;
+  }
+  return null;
+}
+
+function hasCdpAttr(node, name, value) {
+  if (!Array.isArray(node?.attributes)) return false;
+  for (let i = 0; i < node.attributes.length; i += 2) {
+    if (node.attributes[i] === name && (value === undefined || node.attributes[i + 1] === value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function setFileInputViaCdp(page, fileInputLocator, rawFilePath) {
+  const absPath = path.resolve(String(rawFilePath || ''));
+  if (!absPath || !fsSync.existsSync(absPath)) {
+    throw new Error(`YT_FILE_NOT_FOUND: Khong tim thay file video tren may pc-win: ${absPath}`);
+  }
+  const marker = `yt-up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  await fileInputLocator.evaluate((el, m) => el.setAttribute('data-jun-yt-upload', m), marker);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+    let backendNodeId = findBackendNodeIdInCdpTree(root, (n) => hasCdpAttr(n, 'data-jun-yt-upload', marker));
+    if (!backendNodeId) {
+      backendNodeId = findBackendNodeIdInCdpTree(
+        root,
+        (n) => String(n.nodeName || '').toUpperCase() === 'INPUT' && hasCdpAttr(n, 'type', 'file')
+      );
+    }
+    if (!backendNodeId) {
+      throw new Error('YT_FILE_INPUT_NOT_FOUND: Khong tim thay backendNodeId cua input[type="file"] trong DOM/Shadow DOM YouTube Studio.');
+    }
+    await cdp.send('DOM.setFileInputFiles', { files: [absPath], backendNodeId });
+  } finally {
+    await cdp.detach().catch(() => {});
+    await fileInputLocator.evaluate((el) => el.removeAttribute('data-jun-yt-upload')).catch(() => {});
+  }
+}
+
 async function processSingleYoutubeShort(context, job, cfg, options = {}) {
   const dryRun = Boolean(options.dryRun);
   const uploadTimeoutMs = Number(cfg.uploadTimeoutMs) || 180000;
@@ -148,7 +203,7 @@ async function processSingleYoutubeShort(context, job, cfg, options = {}) {
     // Nap file video qua input[type="file"]
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.waitFor({ state: 'attached', timeout: 15000 });
-    await fileInput.setInputFiles(job.filePath);
+    await setFileInputViaCdp(page, fileInput, job.filePath);
     await writeLog('INFO', `[YouTube] Da chon video ${job.fileName}, dang cho tai len...`);
 
     // Buoc "Chi tiết" (Details): dien Tieu de (<= 100 ky tu) va Mo ta

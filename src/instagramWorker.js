@@ -41,6 +41,17 @@ async function humanDelay(baseMs = 1200) {
   await new Promise((r) => setTimeout(r, ms));
 }
 
+function convert24hTo12h(hour24) {
+  const h = Number(hour24);
+  if (h === 0) return { hour12: 12, hour12Str: '12', meridiem: 'AM' };
+  if (h === 12) return { hour12: 12, hour12Str: '12', meridiem: 'PM' };
+  if (h > 12) {
+    const h12 = h - 12;
+    return { hour12: h12, hour12Str: String(h12).padStart(2, '0'), meridiem: 'PM' };
+  }
+  return { hour12: h, hour12Str: String(h).padStart(2, '0'), meridiem: 'AM' };
+}
+
 async function processSingleInstagramPost(context, job, cfg, options = {}) {
   const dryRun = Boolean(options.dryRun);
   const uploadTimeoutMs = Number(cfg.uploadTimeoutMs) || 180000;
@@ -200,16 +211,90 @@ async function processSingleInstagramPost(context, job, cfg, options = {}) {
 
       const hoursInput = dialog.locator('input[role="spinbutton"][aria-label="Hours"]').first();
       if (await hoursInput.isVisible().catch(() => false)) {
+        const meridiemInput = dialog
+          .locator(
+            'input[role="spinbutton"][aria-label*="AM" i], input[role="spinbutton"][aria-label*="PM" i], input[role="spinbutton"][aria-label*="meridiem" i], input[role="spinbutton"][aria-label*="period" i]'
+          )
+          .first();
+        const meridiemBtn = dialog
+          .locator('button, [role="button"], select')
+          .filter({ hasText: /^(AM|PM)$/i })
+          .first();
+        const hasMeridiemInput = await meridiemInput.isVisible().catch(() => false);
+        const hasMeridiemBtn = !hasMeridiemInput && (await meridiemBtn.isVisible().catch(() => false));
+        const hoursMaxAttr = await hoursInput.getAttribute('aria-valuemax').catch(() => null);
+        const is12HourMode = hasMeridiemInput || hasMeridiemBtn || Number(hoursMaxAttr) === 12;
+
+        const { hour12, hour12Str, meridiem: targetMeridiem } = convert24hTo12h(vnDate.getUTCHours());
+        const hourToType = is12HourMode ? hour12Str : targetHour;
+
         await hoursInput.click();
         await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
-        await page.keyboard.type(targetHour, { delay: 30 });
+        await page.keyboard.type(hourToType, { delay: 30 });
         await humanDelay(250);
 
         const minsInput = dialog.locator('input[role="spinbutton"][aria-label="Minutes"]').first();
         await minsInput.click();
         await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
         await page.keyboard.type(targetMinute, { delay: 30 });
-        await humanDelay(400);
+        await humanDelay(250);
+
+        let actualMeridiem = '';
+        if (is12HourMode) {
+          if (hasMeridiemInput) {
+            const readMeridiem = async () => {
+              const v = (await meridiemInput.inputValue().catch(() => '')) || (await meridiemInput.getAttribute('aria-valuetext').catch(() => '')) || '';
+              return v.trim().toUpperCase();
+            };
+            actualMeridiem = await readMeridiem();
+            if (actualMeridiem !== targetMeridiem) {
+              await meridiemInput.click();
+              await humanDelay(150);
+              await page.keyboard.press(targetMeridiem === 'AM' ? 'a' : 'p');
+              await humanDelay(200);
+              actualMeridiem = await readMeridiem();
+              if (actualMeridiem !== targetMeridiem) {
+                await page.keyboard.press('ArrowUp');
+                await humanDelay(200);
+                actualMeridiem = await readMeridiem();
+              }
+              if (actualMeridiem !== targetMeridiem) {
+                await page.keyboard.press('ArrowDown');
+                await humanDelay(200);
+                actualMeridiem = await readMeridiem();
+              }
+            }
+          } else if (hasMeridiemBtn) {
+            actualMeridiem = (await meridiemBtn.innerText().catch(() => '')).trim().toUpperCase();
+            if (actualMeridiem !== targetMeridiem) {
+              await meridiemBtn.click();
+              await humanDelay(250);
+              const opt = page.getByText(new RegExp('^' + targetMeridiem + '$', 'i')).last();
+              if (await opt.isVisible().catch(() => false)) {
+                await opt.click({ force: true });
+                await humanDelay(200);
+              }
+              actualMeridiem = (await meridiemBtn.innerText().catch(() => '')).trim().toUpperCase();
+            }
+          }
+
+          const actualHourRaw = (await hoursInput.inputValue().catch(() => '')) || (await hoursInput.getAttribute('aria-valuenow').catch(() => '')) || '';
+          const actualMinRaw = (await minsInput.inputValue().catch(() => '')) || (await minsInput.getAttribute('aria-valuenow').catch(() => '')) || '';
+          await writeLog(
+            'INFO',
+            `[Instagram] Xac nhan gio hen (12h): ${actualHourRaw}:${actualMinRaw} ${actualMeridiem || '(khong doc duoc AM/PM)'} (muc tieu ${hour12Str}:${targetMinute} ${targetMeridiem}).`
+          );
+          if (
+            Number(actualHourRaw) !== hour12 ||
+            Number(actualMinRaw) !== Number(targetMinute) ||
+            (actualMeridiem && actualMeridiem !== targetMeridiem)
+          ) {
+            throw new Error(
+              `INSTAGRAM_TIME_MISMATCH: Gio tren form (${actualHourRaw}:${actualMinRaw} ${actualMeridiem}) khong khop muc tieu (${hour12Str}:${targetMinute} ${targetMeridiem}).`
+            );
+          }
+        }
+        await humanDelay(300);
       }
     }
 

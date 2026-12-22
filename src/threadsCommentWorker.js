@@ -716,20 +716,107 @@ async function callGeminiModel(modelName, apiKey, promptText) {
   }
 }
 
-const DEFAULT_GEMINI_MODELS_FALLBACK = [
+const DEFAULT_GEMINI_MODELS_FALLBACK = Object.freeze([
+  'gemini-4-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
   'gemini-2.5-flash',
   'gemini-3-flash-preview',
   'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
   'gemini-flash-latest',
   'gemini-2.5-pro'
-];
+]);
 
 const modelCooldownUntil = new Map();
 const disabledModelsInSession = new Set();
+const geminiModelStatusByAccount = new Map();
 
-async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMinScore = 7, customModelsFallback = null) {
+function normalizeStatusAccountId(accountId) {
+  return String(accountId || 'default').trim() || 'default';
+}
+
+function createEmptyGeminiModelStatus() {
+  return { lastUsedModel: null, lastCallAt: null, lastResult: null, byModel: {} };
+}
+
+function getOrCreateGeminiStatusBucket(accountId) {
+  const key = normalizeStatusAccountId(accountId);
+  let bucket = geminiModelStatusByAccount.get(key);
+  if (!bucket) {
+    bucket = createEmptyGeminiModelStatus();
+    geminiModelStatusByAccount.set(key, bucket);
+  }
+  return bucket;
+}
+
+function formatGeminiShortReason(err) {
+  if (!err) return 'Lỗi';
+  if (err.status === 429) return '429 Hết lượt';
+  if (err.status === 404) return '404';
+  if (err.status === 503) return '503';
+  if (err.status >= 500) return String(err.status);
+  if (err.status) return `HTTP ${err.status}`;
+  if (err.name === 'AbortError' || /abort|timeout/i.test(String(err.message || ''))) return 'Timeout';
+  if (err instanceof SyntaxError || /JSON/i.test(String(err.message || ''))) return 'JSON lỗi';
+  return String(err.message || 'Lỗi').slice(0, 24);
+}
+
+function recordGeminiModelSuccess(accountId, modelName) {
+  const bucket = getOrCreateGeminiStatusBucket(accountId);
+  const iso = toLocalISOString(new Date());
+  for (const [k, v] of Object.entries(bucket.byModel)) {
+    if (k !== modelName && v && v.status === 'active') {
+      bucket.byModel[k] = { status: 'idle', reason: '', updatedAt: v.updatedAt };
+    }
+  }
+  bucket.byModel[modelName] = { status: 'active', reason: '', updatedAt: iso };
+  bucket.lastUsedModel = modelName;
+  bucket.lastCallAt = iso;
+  bucket.lastResult = 'ok';
+}
+
+function recordGeminiModelError(accountId, modelName, err) {
+  const bucket = getOrCreateGeminiStatusBucket(accountId);
+  const iso = toLocalISOString(new Date());
+  bucket.byModel[modelName] = {
+    status: 'error',
+    reason: formatGeminiShortReason(err),
+    updatedAt: iso
+  };
+}
+
+function recordGeminiAllFailed(accountId) {
+  const bucket = getOrCreateGeminiStatusBucket(accountId);
+  const iso = toLocalISOString(new Date());
+  for (const [k, v] of Object.entries(bucket.byModel)) {
+    if (v && v.status === 'active') {
+      bucket.byModel[k] = { status: 'idle', reason: '', updatedAt: v.updatedAt };
+    }
+  }
+  bucket.lastUsedModel = null;
+  bucket.lastCallAt = iso;
+  bucket.lastResult = 'all_failed';
+}
+
+function getGeminiModelStatus(accountId = 'default') {
+  const key = normalizeStatusAccountId(accountId);
+  const bucket = geminiModelStatusByAccount.get(key);
+  if (!bucket) return createEmptyGeminiModelStatus();
+  const byModelCopy = {};
+  for (const [k, v] of Object.entries(bucket.byModel)) {
+    byModelCopy[k] = { ...v };
+  }
+  return {
+    lastUsedModel: bucket.lastUsedModel,
+    lastCallAt: bucket.lastCallAt,
+    lastResult: bucket.lastResult,
+    byModel: byModelCopy
+  };
+}
+
+async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMinScore = 7, customModelsFallback = null, accountId = 'default') {
   const minScore = Math.min(10, Math.max(1, Number(aiMinScore) || 7));
   const modelsChain = Array.isArray(customModelsFallback) && customModelsFallback.length > 0
     ? customModelsFallback
@@ -751,6 +838,7 @@ async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMi
   ].join('\n\n');
 
   let results = null;
+  let usedModelName = null;
   let lastErr = null;
   const now = Date.now();
 
@@ -761,9 +849,11 @@ async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMi
 
     try {
       results = await callGeminiModel(modelName, apiKey, promptText);
+      usedModelName = modelName;
       break;
     } catch (err) {
       lastErr = err;
+      recordGeminiModelError(accountId, modelName, err);
       if (err.status === 404) {
         disabledModelsInSession.add(modelName);
         await writeLog('WARN', `[AI] Model ${modelName} tra ve HTTP_404, vo hieu hoa trong phien.`);
@@ -777,10 +867,15 @@ async function filterCandidatesWithGeminiBatch(batch, apiKey, targetPrompt, aiMi
   }
 
   if (!results) {
+    recordGeminiAllFailed(accountId);
     throw new Error(lastErr ? lastErr.message : 'ALL_MODELS_COOLDOWN_OR_UNAVAILABLE');
   }
   if (!Array.isArray(results)) {
+    if (usedModelName) recordGeminiModelError(accountId, usedModelName, new Error('GEMINI_INVALID_JSON_ARRAY'));
     throw new Error('GEMINI_INVALID_JSON_ARRAY');
+  }
+  if (usedModelName) {
+    recordGeminiModelSuccess(accountId, usedModelName);
   }
   const mapById = new Map(results.map((r) => [String(r.id), r]));
   const passed = [];
@@ -1015,7 +1110,7 @@ async function runThreadsAutoComment(options = {}) {
         }
         await writeLog(
           'INFO',
-          `[Auto-Comment] Luot FEED trang chu (${useAi ? 'AI 7-model fallback' : `tu khoa: ${keywords.length || 'tat ca'}`}, da comment ${succeeded}/${targetCount})...`
+          `[Auto-Comment] Luot FEED trang chu (${useAi ? `AI ${DEFAULT_GEMINI_MODELS_FALLBACK.length}-model fallback` : `tu khoa: ${keywords.length || 'tat ca'}`}, da comment ${succeeded}/${targetCount})...`
         );
         updateLiveStatus({ state: 'running', action: 'Đang lướt Newsfeed trang chủ...', source: 'FEED', targetAuthor: '' }, 'Lướt Newsfeed trang chủ'
         );
@@ -1043,7 +1138,8 @@ async function runThreadsAutoComment(options = {}) {
             String(cfg.geminiApiKey).trim(),
             cfg.aiTargetPrompt,
             cfg.aiMinScore,
-            cfg.aiModelsFallback
+            cfg.aiModelsFallback,
+            account.id
           );
           for (const p of aiPassed) {
             if (microBatch.length < Math.max(microTarget, 5)) microBatch.push(p);
@@ -1147,6 +1243,8 @@ async function runThreadsAutoComment(options = {}) {
 }
 
 module.exports = {
+  DEFAULT_GEMINI_MODELS_FALLBACK,
+  getGeminiModelStatus,
   runThreadsAutoComment,
   requestStopThreadsComment,
   getCommentWorkerProgress,

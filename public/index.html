@@ -141,6 +141,43 @@
       max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .tc-acc-card.collapsed .tc-acc-body { display: none; }
+    .tc-gemini-models-box {
+      margin-bottom: 10px; padding: 8px 10px; border-radius: 8px;
+      background: #f9fafb; border: 1px solid #e5e7eb; cursor: default;
+    }
+    .tc-gemini-models-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .tc-gemini-model-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb;
+      max-width: 100%; word-break: break-word; cursor: default;
+    }
+    .tc-gemini-model-chip.is-default {
+      background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe;
+    }
+    .tc-gemini-model-tag {
+      font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
+      background: #2563eb; color: #fff;
+    }
+    .tc-gemini-model-idx { font-size: 10px; color: #6b7280; font-weight: 700; }
+    .tc-gemini-model-chip.is-active { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .tc-gemini-model-chip.is-active .tc-gemini-model-tag { background: #059669; color: #fff; }
+    .tc-gemini-model-chip.is-error { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .tc-gemini-model-chip.is-error .tc-gemini-model-tag { background: #dc2626; color: #fff; }
+    .tc-gemini-models-meta { font-size: 11px; color: #4b5563; margin-top: 6px; font-weight: 500; line-height: 1.4; }
+    @keyframes tcSpin { to { transform: rotate(360deg); } }
+    .tc-media-pending-overlay {
+      position: absolute; inset: 0; border-radius: 8px;
+      background: rgba(17, 24, 39, 0.52); color: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      font-size: 11px; font-weight: 700; text-align: center; padding: 4px; pointer-events: none;
+    }
+    .tc-media-spinner {
+      width: 18px; height: 18px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
+      animation: tcSpin 0.75s linear infinite;
+    }
+    .tc-upload-label.is-uploading { opacity: 0.6; pointer-events: none; cursor: wait !important; }
     #mobileTabToggle { display: none; }
     #tcStickyMoreBtn { display: none; }
     #tcStickyMoreMenu { display: contents; }
@@ -786,6 +823,7 @@
         <button type="button" class="warn" id="yt_btnDryRun" onclick="triggerYtRun(true)">Chạy thử 1 video (Dry Run)</button>
         <button type="button" class="success" id="yt_btnRealRun" onclick="triggerYtRun(false)">Bắt đầu chạy thật YouTube</button>
         <button type="button" class="outline" onclick="loadYtState()">Làm mới trạng thái</button>
+        <button type="button" class="outline" id="yt_btnRelogin" style="border-color:#2563eb;color:#2563eb;" onclick="openYtLogin(this)">Đăng nhập lại YouTube</button>
       </div>
     </section>
   </div>
@@ -897,6 +935,12 @@
                 <input type="password" id="tc_geminiApiKey" placeholder="AIza..." style="flex:1;" />
                 <button type="button" class="outline" style="padding:6px 10px;font-size:12px;" onclick="const i=document.getElementById('tc_geminiApiKey');i.type=i.type==='password'?'text':'password';this.textContent=i.type==='password'?'Hiện':'Ẩn';">Hiện</button>
               </div>
+            </div>
+            <div id="tc_geminiModelsBox" class="tc-gemini-models-box" aria-label="Danh sách model Gemini chỉ xem">
+              <div style="font-size:12px;font-weight:600;color:#374151;margin-bottom:6px;">Chuỗi model AI tích hợp (Mặc định → Fallback)</div>
+              <div id="tc_geminiModelsList" class="tc-gemini-models-list"><span style="font-size:11px;color:#6b7280;">Đang tải danh sách model...</span></div>
+              <div id="tc_geminiModelsMeta" class="tc-gemini-models-meta">Chưa có lượt gọi AI nào trong phiên này</div>
+              <div style="font-size:11px;color:#6b7280;margin-top:4px;line-height:1.4;">Hệ thống tự động chuyển sang model tiếp theo khi model trước lỗi hoặc hết lượt (chỉ xem).</div>
             </div>
             <div style="margin-bottom:8px;">
               <label>Điểm chất lượng AI tối thiểu (1–10, gợi ý 7–8)</label>
@@ -1091,6 +1135,64 @@
       await syncFixedProductsAndSave();
     }
 
+    function formatScheduleDisplay(rawValue) {
+      const s = String(rawValue || '').trim();
+      if (!s) return '';
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?(Z|[+-]\d{2}:?\d{2})?$/i);
+      if (m) {
+        const tz = m[7];
+        if (!tz || tz === '+07:00' || tz === '+0700') {
+          return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
+        }
+        const dt = new Date(s);
+        if (!Number.isNaN(dt.getTime())) {
+          const vn = new Date(dt.getTime() + 7 * 60 * 60 * 1000);
+          const dd = String(vn.getUTCDate()).padStart(2, '0');
+          const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+          const yyyy = vn.getUTCFullYear();
+          const hh = String(vn.getUTCHours()).padStart(2, '0');
+          const mi = String(vn.getUTCMinutes()).padStart(2, '0');
+          return `${dd}/${mm}/${yyyy} ${hh}:${mi}`;
+        }
+      }
+      return s;
+    }
+
+    function parseScheduleToIso(inputValue) {
+      const s = String(inputValue || '').trim();
+      if (!s) return '';
+      const vnMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (vnMatch) {
+        const dd = Number(vnMatch[1]);
+        const mm = Number(vnMatch[2]);
+        const yyyy = Number(vnMatch[3]);
+        const hh = Number(vnMatch[4]);
+        const mi = Number(vnMatch[5]);
+        const ss = vnMatch[6] !== undefined ? Number(vnMatch[6]) : 0;
+        if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || hh > 23 || mi > 59 || ss > 59) return null;
+        const probe = new Date(Date.UTC(yyyy, mm - 1, dd));
+        if (probe.getUTCFullYear() !== yyyy || probe.getUTCMonth() !== mm - 1 || probe.getUTCDate() !== dd) return null;
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${yyyy}-${pad(mm)}-${pad(dd)}T${pad(hh)}:${pad(mi)}:${pad(ss)}+07:00`;
+      }
+      const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:[.,]\d+)?(Z|[+-]\d{2}:?\d{2})?$/i);
+      if (isoMatch) {
+        const yyyy = Number(isoMatch[1]);
+        const mm = Number(isoMatch[2]);
+        const dd = Number(isoMatch[3]);
+        const hh = Number(isoMatch[4]);
+        const mi = Number(isoMatch[5]);
+        const ss = isoMatch[6] !== undefined ? Number(isoMatch[6]) : 0;
+        if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || hh > 23 || mi > 59 || ss > 59) return null;
+        const probe = new Date(Date.UTC(yyyy, mm - 1, dd));
+        if (probe.getUTCFullYear() !== yyyy || probe.getUTCMonth() !== mm - 1 || probe.getUTCDate() !== dd) return null;
+        const pad = (n) => String(n).padStart(2, '0');
+        const tz = isoMatch[7] || '+07:00';
+        return `${yyyy}-${pad(mm)}-${pad(dd)}T${pad(hh)}:${pad(mi)}:${pad(ss)}${tz}`;
+      }
+      return null;
+    }
+
     function escapeHtml(str) {
       return String(str || '')
         .replace(/&/g, '&amp;')
@@ -1110,7 +1212,7 @@
           <td>${idx + 1}</td>
           <td><strong>${escapeHtml(job.fileName)}</strong></td>
           <td><textarea class="job-caption">${escapeHtml(job.caption)}</textarea></td>
-          <td><input type="text" class="job-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td><input type="text" class="job-schedule" value="${escapeHtml(formatScheduleDisplay(job.scheduledAt))}" placeholder="DD/MM/YYYY HH:mm" title="Định dạng: DD/MM/YYYY HH:mm" /></td>
           <td><textarea class="job-product" rows="2" style="min-width:200px;">${escapeHtml((job.fixedProducts && job.fixedProducts.length ? job.fixedProducts : fixedProducts).join(', '))}</textarea></td>
           <td>
             <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
@@ -1446,12 +1548,21 @@
     }
 
     async function saveQueueChanges() {
-      const updates = Array.from(document.querySelectorAll('#queueBody tr')).map((tr) => ({
-        id: tr.dataset.jobId,
-        caption: tr.querySelector('.job-caption').value,
-        scheduledAt: tr.querySelector('.job-schedule').value.trim(),
-        fixedProducts: (tr.querySelector('.job-product') ? tr.querySelector('.job-product').value.split(',').map((s) => s.trim()).filter(Boolean) : [])
-      }));
+      const updates = [];
+      for (const tr of document.querySelectorAll('#queueBody tr')) {
+        const schedEl = tr.querySelector('.job-schedule');
+        const parsedSched = parseScheduleToIso(schedEl.value);
+        if (parsedSched === null) {
+          schedEl.focus();
+          return showToast(`Thời gian hẹn đăng không hợp lệ ("${schedEl.value.trim()}"). Nhập dạng DD/MM/YYYY HH:mm.`);
+        }
+        updates.push({
+          id: tr.dataset.jobId,
+          caption: tr.querySelector('.job-caption').value,
+          scheduledAt: parsedSched,
+          fixedProducts: (tr.querySelector('.job-product') ? tr.querySelector('.job-product').value.split(',').map((s) => s.trim()).filter(Boolean) : [])
+        });
+      }
       const res = await fetch('/api/queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1703,7 +1814,7 @@
             <div style="font-size:11px;color:var(--muted);text-align:right;">${cap.length}/500</div>
           </td>
           <td><input type="text" class="t-community" value="${escapeHtml(job.community || '')}" placeholder="Để trống nếu không gắn" /></td>
-          <td><input type="text" class="t-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td><input type="text" class="t-schedule" value="${escapeHtml(formatScheduleDisplay(job.scheduledAt))}" placeholder="DD/MM/YYYY HH:mm" title="Định dạng: DD/MM/YYYY HH:mm" /></td>
           <td>
             <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
             ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
@@ -1804,12 +1915,21 @@
     }
 
     async function saveThreadsQueue() {
-      const updates = Array.from(document.querySelectorAll('#t_queueBody tr')).map((tr) => ({
-        id: tr.dataset.jobId,
-        caption: tr.querySelector('.t-caption').value,
-        community: tr.querySelector('.t-community').value.trim(),
-        scheduledAt: tr.querySelector('.t-schedule').value.trim()
-      }));
+      const updates = [];
+      for (const tr of document.querySelectorAll('#t_queueBody tr')) {
+        const schedEl = tr.querySelector('.t-schedule');
+        const parsedSched = parseScheduleToIso(schedEl.value);
+        if (parsedSched === null) {
+          schedEl.focus();
+          return showToast(`Thời gian hẹn đăng không hợp lệ ("${schedEl.value.trim()}"). Nhập dạng DD/MM/YYYY HH:mm.`);
+        }
+        updates.push({
+          id: tr.dataset.jobId,
+          caption: tr.querySelector('.t-caption').value,
+          community: tr.querySelector('.t-community').value.trim(),
+          scheduledAt: parsedSched
+        });
+      }
       const res = await fetch('/api/threads/queue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1941,7 +2061,7 @@
             <input type="text" class="fb-aff-url" value="${escapeHtml(job.affiliateUrl || '')}" placeholder="URL Affiliate..." style="margin-bottom:4px;" />
             <input type="text" class="fb-aff-title" value="${escapeHtml(job.affiliateTitle || '')}" placeholder="Tên liên kết..." />
           </td>
-          <td><input type="text" class="fb-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td><input type="text" class="fb-schedule" value="${escapeHtml(formatScheduleDisplay(job.scheduledAt))}" placeholder="DD/MM/YYYY HH:mm" title="Định dạng: DD/MM/YYYY HH:mm" /></td>
           <td>
             <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
             ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
@@ -2019,13 +2139,22 @@
     }
 
     async function saveFbQueue() {
-      const updates = Array.from(document.querySelectorAll('#fb_queueBody tr')).map((tr) => ({
-        id: tr.dataset.jobId,
-        caption: tr.querySelector('.fb-caption').value,
-        affiliateUrl: tr.querySelector('.fb-aff-url').value.trim(),
-        affiliateTitle: tr.querySelector('.fb-aff-title').value.trim(),
-        scheduledAt: tr.querySelector('.fb-schedule').value.trim()
-      }));
+      const updates = [];
+      for (const tr of document.querySelectorAll('#fb_queueBody tr')) {
+        const schedEl = tr.querySelector('.fb-schedule');
+        const parsedSched = parseScheduleToIso(schedEl.value);
+        if (parsedSched === null) {
+          schedEl.focus();
+          return showToast(`Thời gian hẹn đăng không hợp lệ ("${schedEl.value.trim()}"). Nhập dạng DD/MM/YYYY HH:mm.`);
+        }
+        updates.push({
+          id: tr.dataset.jobId,
+          caption: tr.querySelector('.fb-caption').value,
+          affiliateUrl: tr.querySelector('.fb-aff-url').value.trim(),
+          affiliateTitle: tr.querySelector('.fb-aff-title').value.trim(),
+          scheduledAt: parsedSched
+        });
+      }
       const res = await fetch('/api/facebook/queue', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ updates })
       });
@@ -2152,7 +2281,7 @@
           <td>${idx + 1}</td>
           <td><strong>${escapeHtml(job.fileName)}</strong></td>
           <td><textarea class="ig-caption">${escapeHtml(job.caption || '')}</textarea></td>
-          <td><input type="text" class="ig-schedule" value="${escapeHtml(job.scheduledAt)}" /></td>
+          <td><input type="text" class="ig-schedule" value="${escapeHtml(formatScheduleDisplay(job.scheduledAt))}" placeholder="DD/MM/YYYY HH:mm" title="Định dạng: DD/MM/YYYY HH:mm" /></td>
           <td>
             <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
             ${job.error ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.error)}</div>` : ''}
@@ -2219,11 +2348,20 @@
     }
 
     async function saveIgQueue() {
-      const updates = Array.from(document.querySelectorAll('#ig_queueBody tr')).map((tr) => ({
-        id: tr.dataset.jobId,
-        caption: tr.querySelector('.ig-caption').value,
-        scheduledAt: tr.querySelector('.ig-schedule').value.trim()
-      }));
+      const updates = [];
+      for (const tr of document.querySelectorAll('#ig_queueBody tr')) {
+        const schedEl = tr.querySelector('.ig-schedule');
+        const parsedSched = parseScheduleToIso(schedEl.value);
+        if (parsedSched === null) {
+          schedEl.focus();
+          return showToast(`Thời gian hẹn đăng không hợp lệ ("${schedEl.value.trim()}"). Nhập dạng DD/MM/YYYY HH:mm.`);
+        }
+        updates.push({
+          id: tr.dataset.jobId,
+          caption: tr.querySelector('.ig-caption').value,
+          scheduledAt: parsedSched
+        });
+      }
       const res = await fetch('/api/instagram/queue', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ updates })
       });
@@ -2323,7 +2461,7 @@
           <td><strong>${escapeHtml(job.fileName)}</strong></td>
           <td><input type="text" class="yt-title" maxlength="100" value="${escapeHtml(job.title || '')}" onchange="saveYtRow(this)" /></td>
           <td><textarea class="yt-desc" maxlength="5000" onchange="saveYtRow(this)">${escapeHtml(job.description || '')}</textarea></td>
-          <td><input type="text" class="yt-schedule" value="${escapeHtml(job.scheduledAt)}" onchange="saveYtRow(this)" /></td>
+          <td><input type="text" class="yt-schedule" value="${escapeHtml(formatScheduleDisplay(job.scheduledAt))}" placeholder="DD/MM/YYYY HH:mm" title="Định dạng: DD/MM/YYYY HH:mm" onchange="saveYtRow(this)" /></td>
           <td>
             <span class="badge ${escapeHtml(job.status)}">${escapeHtml(job.status)}</span>
             ${job.errorMessage ? `<div style="font-size:11px;color:var(--danger);margin-top:4px;">${escapeHtml(job.errorMessage)}</div>` : ''}
@@ -2336,13 +2474,19 @@
     async function saveYtRow(el) {
       const tr = el.closest('tr');
       const id = tr.dataset.jobId;
+      const schedEl = tr.querySelector('.yt-schedule');
+      const parsedSched = parseScheduleToIso(schedEl.value);
+      if (parsedSched === null) {
+        schedEl.focus();
+        return showToast(`Thời gian hẹn đăng không hợp lệ ("${schedEl.value.trim()}"). Nhập dạng DD/MM/YYYY HH:mm.`);
+      }
       const res = await fetch(`/api/youtube/item/${encodeURIComponent(id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: tr.querySelector('.yt-title').value,
           description: tr.querySelector('.yt-desc').value,
-          scheduledAt: tr.querySelector('.yt-schedule').value.trim()
+          scheduledAt: parsedSched
         })
       });
       if (res.ok) showToast(`Đã lưu ${id}.`);
@@ -2422,6 +2566,21 @@
       if (!res.ok) return showToast(`Lỗi: ${data.error}`);
       showToast(dryRun ? 'Đang chạy thử 1 video YouTube (Dry Run)...' : 'Đã kích hoạt chạy thật YouTube.');
       await loadYtState();
+    }
+
+    async function openYtLogin(btn) {
+      const origText = btn ? btn.textContent : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Đang mở Chrome...'; }
+      try {
+        const res = await fetch('/api/youtube/relogin', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return showToast(`Lỗi: ${data.error || res.statusText}`);
+        showToast(data.message || 'Đã mở Chrome tới YouTube Studio.');
+      } catch (err) {
+        showToast(`Lỗi kết nối: ${err.message}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = origText; }
+      }
     }
 
     let tcState = { config: {}, history: [], todayCount: 0, threadsCommentRunning: false, progress: {} };
@@ -2553,10 +2712,12 @@
           ? 'border:1px solid #d1d5db;border-radius:12px;padding:14px;background:#fff;transition:opacity 0.15s ease;'
           : 'border:1px solid #e5e7eb;border-radius:12px;padding:14px;background:#f9fafb;opacity:0.58;transition:opacity 0.15s ease;';
         const list = Array.isArray(card.mediaList) ? card.mediaList : [];
+        const cardKey = card.id || `idx_${idx}`;
+        const pendingList = tcPendingUploads.get(cardKey) || [];
         let mediaHtml = '';
-        if (list.length > 0) {
+        if (list.length > 0 || pendingList.length > 0) {
           const thumbs = list.map((m, mIdx) => {
-            const mediaFileName = m.mediaPath ? m.mediaPath.split('/').pop() : '';
+            const mediaFileName = m.mediaPath ? m.mediaPath.split(/[\\/]/).pop() : '';
             const previewUrl = mediaFileName ? `/api/threads-comment/media/${encodeURIComponent(mediaFileName)}` : '';
             const inner = m.mediaType === 'video'
               ? `<video src="${previewUrl}" controls style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block;"></video>`
@@ -2566,8 +2727,21 @@
               <button type="button" title="Xóa file này" onclick="removeTcMediaItem(${idx}, ${mIdx})" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:#dc2626;color:#fff;font-size:13px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,0.3);">×</button>
             </div>`;
           }).join('');
-          mediaHtml = `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;">${thumbs}</div>`;
+          const pendingThumbs = pendingList.map((p) => {
+            const inner = p.isVideo
+              ? `<video src="${p.objectUrl}" muted playsinline style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block;opacity:0.55;"></video>`
+              : `<img src="${p.objectUrl}" alt="đang tải" style="width:110px;height:110px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb;display:block;opacity:0.55;" />`;
+            return `<div style="position:relative;display:inline-block;">
+              ${inner}
+              <div class="tc-media-pending-overlay">
+                <span class="tc-media-spinner"></span>
+                <span data-tc-pct="${escapeHtml(p.tempId)}">${escapeHtml(p.phase)}</span>
+              </div>
+            </div>`;
+          }).join('');
+          mediaHtml = `<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;">${thumbs}${pendingThumbs}</div>`;
         }
+        const isUploading = pendingList.length > 0;
         const countBadge = list.length > 0 ? `<span style="font-size:12px;color:var(--muted);font-weight:600;">${list.length}/10 file</span>` : '';
         div.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
@@ -2583,9 +2757,9 @@
           <textarea rows="3" placeholder="Viết câu trả lời... (nhấn Enter xuống dòng, hỗ trợ {A|B|C} và @username)" oninput="tcCards[${idx}].text = this.value" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:8px;padding:10px;font-family:inherit;resize:vertical;">${escapeHtml(card.text)}</textarea>
           ${mediaHtml}
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;">
-            <label class="outline" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #d1d5db;cursor:pointer;font-size:13px;background:#f9fafb;">
-              <span>📎 Đính kèm thêm Ảnh / Video</span>
-              <input type="file" accept="image/*,video/*" multiple style="display:none;" onchange="uploadTcMedia(${idx}, this)" />
+            <label class="outline tc-upload-label ${isUploading ? 'is-uploading' : ''}" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #d1d5db;cursor:pointer;font-size:13px;background:#f9fafb;">
+              <span>${isUploading ? `⏳ Đang tải lên (${pendingList.length} file)...` : '📎 Đính kèm thêm Ảnh / Video'}</span>
+              <input type="file" accept="image/*,video/*" multiple ${isUploading ? 'disabled' : ''} style="display:none;" onchange="uploadTcMedia(${idx}, this)" />
             </label>
             ${countBadge}
             <button type="button" class="outline" style="padding:6px 12px;font-size:13px;" onclick="previewTcCardSpin(${idx})">Xem thử Spin</button>
@@ -2628,45 +2802,107 @@
       });
     }
 
+    const tcPendingUploads = new Map();
+
+    function updateTcPendingLabel(tempId, text) {
+      const el = document.querySelector(`[data-tc-pct="${tempId}"]`);
+      if (el) el.textContent = text;
+    }
+
+    function uploadTcMediaViaXhr(payloadJson, onProgress, onProcessing) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/threads-comment/upload-media', true);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable && e.total > 0 && typeof onProgress === 'function') {
+            const pct = Math.min(99, Math.round((e.loaded / e.total) * 100));
+            onProgress(pct);
+          }
+        };
+        xhr.upload.onload = () => {
+          if (typeof onProcessing === 'function') onProcessing();
+        };
+        xhr.onload = () => {
+          let data = {};
+          try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+          resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, data });
+        };
+        xhr.onerror = () => reject(new Error('Lỗi kết nối mạng khi tải lên'));
+        xhr.onabort = () => reject(new Error('Đã hủy tải lên'));
+        xhr.send(payloadJson);
+      });
+    }
+
     async function uploadTcMedia(idx, inputEl) {
       const files = Array.from(inputEl?.files || []);
       if (files.length === 0) return;
-      if (!Array.isArray(tcCards[idx].mediaList)) tcCards[idx].mediaList = [];
-      const remaining = 10 - tcCards[idx].mediaList.length;
+      const targetCard = tcCards[idx];
+      if (!targetCard) return;
+      if (!Array.isArray(targetCard.mediaList)) targetCard.mediaList = [];
+      const cardKey = targetCard.id || `idx_${idx}`;
+      const existingPending = tcPendingUploads.get(cardKey) || [];
+      const remaining = 10 - targetCard.mediaList.length - existingPending.length;
       if (remaining <= 0) {
-        inputEl.value = '';
+        if (inputEl) inputEl.value = '';
         return showToast('Mỗi mẫu comment chỉ hỗ trợ tối đa 10 ảnh/video.');
       }
       const toUpload = files.slice(0, remaining);
       if (files.length > remaining) {
         showToast(`Chỉ thêm được ${remaining} file nữa (tối đa 10 file/mẫu).`);
       }
+      if (inputEl) inputEl.value = '';
+
+      const batchItems = toUpload.map((file, i) => ({
+        file,
+        tempId: `tmp_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        objectUrl: URL.createObjectURL(file),
+        isVideo: String(file.type || '').startsWith('video/') || /\.(mp4|mov|webm|m4v)$/i.test(file.name),
+        phase: 'Đang tải 0%'
+      }));
+      tcPendingUploads.set(cardKey, [...existingPending, ...batchItems]);
+      renderTcCards();
+
       let uploadedCount = 0;
-      for (const file of toUpload) {
+      for (const item of batchItems) {
         try {
-          const dataBase64 = await readFileAsDataUrl(file);
-          const res = await fetch('/api/threads-comment/upload-media', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileName: file.name, dataBase64 })
-          });
-          const data = await res.json();
+          const dataBase64 = await readFileAsDataUrl(item.file);
+          const payloadJson = JSON.stringify({ fileName: item.file.name, dataBase64 });
+          const res = await uploadTcMediaViaXhr(
+            payloadJson,
+            (pct) => {
+              item.phase = `Đang tải ${pct}%`;
+              updateTcPendingLabel(item.tempId, item.phase);
+            },
+            () => {
+              item.phase = 'Đang xử lý...';
+              updateTcPendingLabel(item.tempId, item.phase);
+            }
+          );
           if (!res.ok) {
-            showToast(`Lỗi tải ${file.name}: ${data.error || 'Không xác định'}`);
-            continue;
+            showToast(`Lỗi tải ${item.file.name}: ${(res.data && res.data.error) || ('HTTP ' + res.status)}`);
+          } else {
+            const liveCard = tcCards.find((c, cIdx) => (c.id || `idx_${cIdx}`) === cardKey);
+            if (liveCard) {
+              if (!Array.isArray(liveCard.mediaList)) liveCard.mediaList = [];
+              liveCard.mediaList.push({
+                mediaPath: res.data.mediaPath,
+                mediaName: res.data.mediaName,
+                mediaType: res.data.mediaType
+              });
+            }
+            uploadedCount += 1;
           }
-          tcCards[idx].mediaList.push({
-            mediaPath: data.mediaPath,
-            mediaName: data.mediaName,
-            mediaType: data.mediaType
-          });
-          uploadedCount += 1;
         } catch (err) {
-          showToast(`Lỗi tải ${file.name}: ${err.message}`);
+          showToast(`Lỗi tải ${item.file.name}: ${err.message}`);
+        } finally {
+          try { URL.revokeObjectURL(item.objectUrl); } catch (_) {}
+          const cur = (tcPendingUploads.get(cardKey) || []).filter((p) => p.tempId !== item.tempId);
+          if (cur.length > 0) tcPendingUploads.set(cardKey, cur);
+          else tcPendingUploads.delete(cardKey);
+          renderTcCards();
         }
       }
-      inputEl.value = '';
-      renderTcCards();
       if (uploadedCount > 0) showToast(`Đã đính kèm thêm ${uploadedCount} file.`);
     }
 
@@ -2933,6 +3169,7 @@
       }
       renderTcAccountsBar();
       renderTcLiveStatus(tcState.liveStatus);
+      renderTcGeminiModels(tcState.geminiModels, tcState.geminiModelStatus);
       const c = tcState.config || {};
       if (!preserveForm) {
         tcKeywords = normalizeTcKeywords(c.keywords);
@@ -3201,6 +3438,51 @@
       if (e) e.stopPropagation();
       const list = document.getElementById('headerTabsList');
       if (list) list.classList.toggle('open');
+    }
+    function formatIsoHms(iso) {
+      const s = String(iso || '');
+      const m = s.match(/T(\d{2}:\d{2}:\d{2})/);
+      return m ? m[1] : '';
+    }
+    function renderTcGeminiModels(models, modelStatus) {
+      const listEl = document.getElementById('tc_geminiModelsList');
+      const metaEl = document.getElementById('tc_geminiModelsMeta');
+      if (!listEl) return;
+      const items = Array.isArray(models) ? models.filter(Boolean) : [];
+      const stObj = modelStatus && typeof modelStatus === 'object' ? modelStatus : null;
+      const byModel = stObj && stObj.byModel && typeof stObj.byModel === 'object' ? stObj.byModel : {};
+      if (items.length === 0) {
+        listEl.innerHTML = '<span style="font-size:11px;color:#6b7280;">Chưa có danh sách model (cần khởi động lại server để cập nhật API).</span>';
+      } else {
+        listEl.innerHTML = items.map((modelId, idx) => {
+          const safe = escapeHtml(String(modelId));
+          const info = byModel[modelId];
+          const hms = info && info.updatedAt ? formatIsoHms(info.updatedAt) : '';
+          if (info && info.status === 'active') {
+            const tip = hms ? ` title="Đang dùng gần nhất lúc ${escapeHtml(hms)}"` : '';
+            return `<span class="tc-gemini-model-chip is-active"${tip}><span class="tc-gemini-model-tag">Đang dùng</span><span>${safe}</span></span>`;
+          }
+          if (info && info.status === 'error') {
+            const reason = escapeHtml(info.reason || 'Lỗi');
+            const tip = ` title="Lỗi (${reason})${hms ? ` lúc ${escapeHtml(hms)}` : ''}"`;
+            return `<span class="tc-gemini-model-chip is-error"${tip}><span class="tc-gemini-model-tag">${reason}</span><span>${safe}</span></span>`;
+          }
+          if (idx === 0) {
+            return `<span class="tc-gemini-model-chip is-default"><span class="tc-gemini-model-tag">Mặc định</span><span>${safe}</span></span>`;
+          }
+          return `<span class="tc-gemini-model-chip"><span class="tc-gemini-model-idx">#${idx + 1}</span><span>${safe}</span></span>`;
+        }).join('');
+      }
+      if (metaEl) {
+        const callTime = stObj && stObj.lastCallAt ? formatIsoHms(stObj.lastCallAt) : '';
+        if (stObj && stObj.lastResult === 'ok' && stObj.lastUsedModel) {
+          metaEl.textContent = `Lần gọi gần nhất: ${stObj.lastUsedModel}${callTime ? ` • ${callTime}` : ''}`;
+        } else if (stObj && stObj.lastResult === 'all_failed') {
+          metaEl.textContent = `Tất cả model lỗi${callTime ? ` lúc ${callTime}` : ''} → tạm fallback từ khóa`;
+        } else {
+          metaEl.textContent = 'Chưa có lượt gọi AI nào trong phiên này';
+        }
+      }
     }
     function toggleTcAccordion(sectionId) {
       const sec = document.getElementById(sectionId);
