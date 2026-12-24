@@ -85,7 +85,14 @@ async function readChiakiQueue() {
 
 async function writeChiakiQueue(queue) {
   await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(CHIAKI_QUEUE_FILE, JSON.stringify(queue, null, 2) + '\n', 'utf8');
+  const tmpFile = `${CHIAKI_QUEUE_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+  await fs.writeFile(tmpFile, JSON.stringify(queue, null, 2) + '\n', 'utf8');
+  try {
+    await fs.rename(tmpFile, CHIAKI_QUEUE_FILE);
+  } catch (err) {
+    await fs.unlink(tmpFile).catch(() => {});
+    throw err;
+  }
 }
 
 function clampTitle(text) {
@@ -218,19 +225,24 @@ async function resetFailedToPending(options = {}) {
   let resetCount = 0;
 
   const updated = queue.map((item) => {
-    const shouldReset = item.status === 'FAILED' || (includeStuckRunning && item.status === 'RUNNING');
+    const st = String(item.status || '').toUpperCase();
+    const shouldReset = st === 'FAILED' || (includeStuckRunning && st === 'RUNNING');
     if (!shouldReset) return item;
     resetCount++;
-    return {
+    const nextItem = {
       ...item,
       status: 'PENDING',
       errorMessage: null,
       finishedAt: null
     };
+    if ('error' in nextItem) nextItem.error = null;
+    return nextItem;
   });
 
-  await writeChiakiQueue(updated);
-  return { resetCount, queue: updated };
+  if (resetCount > 0) {
+    await writeChiakiQueue(updated);
+  }
+  return { resetCount, count: resetCount, queue: updated };
 }
 
 module.exports = {

@@ -16,6 +16,32 @@ const {
   resetFailedToPending
 } = require('./queueManager');
 const { runShopeeQueue, LOGS_DIR, requestStopShopee, getShopeeLiveStatus } = require('./shopeeWorker');
+const {
+  loadMochiConfig,
+  saveMochiConfig,
+  sanitizeConfigForUi,
+  readMochiPosts,
+  autoScheduleMochiPosts,
+  pushMochiPostsToQueue,
+  returnMochiPostToDraft,
+  upsertMochiPost,
+  deleteMochiPost,
+  saveMochiMediaBase64,
+  getMochiMediaStats,
+  cleanupOrphanMochiMedia
+} = require('./mochiManager');
+const {
+  getMochiWorkerStatus,
+  getMochiScanStatus,
+  getMochiScheduleStatus,
+  stopMochiScheduleBatch,
+  startMochiScheduleBatchInBackground,
+  stopMochiScan1688,
+  startMochiScan1688InBackground,
+  openMochiLoginBrowser,
+  generateMochiAiContent,
+  startMochiPostInBackground
+} = require('./mochiWorker');
 const { launchShopeePersistentContext } = require('./recordShopee');
 const {
   resolveMediaInputDir,
@@ -99,6 +125,8 @@ const {
 } = require('./chiakiQueueManager');
 const {
   CHIAKI_PROFILE_DIR,
+  openChiakiReloginSession,
+  isChiakiReloginOpen,
   runChiakiQueue,
   getChiakiStatus
 } = require('./chiakiWorker');
@@ -1642,48 +1670,13 @@ function getRunningChannelsList() {
         sendJson(res, 409, { error: 'Chiaki Video Worker đang chạy. Vui lòng dừng worker trước khi đăng nhập lại.' });
         return;
       }
-      if (chiakiReloginContext) {
-        try {
-          const p = chiakiReloginContext.pages()[0];
-          if (p) await p.bringToFront();
-          sendJson(res, 200, {
-            ok: true,
-            alreadyOpen: true,
-            message: 'Cửa sổ đăng nhập Chiaki Video đang mở sẵn. Hãy đăng nhập xong rồi đóng cửa sổ đó.'
-          });
-          return;
-        } catch (_) {
-          chiakiReloginContext = null;
-        }
-      }
-      const profilePath = CHIAKI_PROFILE_DIR;
-      fsSync.mkdirSync(profilePath, { recursive: true });
-      const targetUrl = 'https://seller.chiaki.vn/login';
       try {
-        const ctx = await chromium.launchPersistentContext(profilePath, {
-          channel: 'chrome',
-          headless: false,
-          viewport: null
-        });
-        chiakiReloginContext = ctx;
-        ctx.on('close', () => {
-          chiakiReloginContext = null;
-          console.log('[chiaki:relogin] Da dong phien dang nhap lai Chiaki Video.');
-        });
-        const page = ctx.pages()[0] || (await ctx.newPage());
-        await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
-          console.error('[chiaki:relogin] goto loi:', e.message);
-        });
-        sendJson(res, 200, {
-          ok: true,
-          profilePath,
-          url: targetUrl,
-          message: 'Đã mở cửa sổ Chrome riêng (profile Chiaki Video). Hãy đăng nhập xong, đóng hoàn toàn cửa sổ đó rồi bấm chạy lại.'
-        });
+        const result = await openChiakiReloginSession();
+        sendJson(res, 200, result);
       } catch (err) {
-        chiakiReloginContext = null;
-        sendJson(res, 500, {
-          error: 'Không mở được trình duyệt đăng nhập Chiaki Video: ' + err.message
+        const code = err && err.statusCode ? err.statusCode : 500;
+        sendJson(res, code, {
+          error: code === 409 ? err.message : 'Không mở được trình duyệt đăng nhập Chiaki Video: ' + err.message
         });
       }
       return;
@@ -1701,6 +1694,239 @@ function getRunningChannelsList() {
         }
       } catch (_) {}
       sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/chiaki/reset-failed') {
+      if (chiakiRunning) {
+        sendJson(res, 409, {
+          error: 'Chiaki Video đang chạy, vui lòng bấm Dừng trước khi đưa video lỗi về PENDING.'
+        });
+        return;
+      }
+      const result = await resetChiakiFailedToPending({ includeStuckRunning: false });
+      sendJson(res, 200, {
+        ok: true,
+        count: result.resetCount,
+        resetCount: result.resetCount,
+        items: result.queue
+      });
+      return;
+    }
+
+    // ==================== MOCHI-AUTO ROUTES ====================
+    if (req.method === 'GET' && urlPath === '/api/mochi/state') {
+      const config = await loadMochiConfig();
+      const posts = await readMochiPosts();
+      const mediaStats = await getMochiMediaStats(config.mediaDir);
+      sendJson(res, 200, {
+        ok: true,
+        config: sanitizeConfigForUi(config),
+        posts,
+        worker: getMochiWorkerStatus(),
+        scan: getMochiScanStatus(),
+        schedule: getMochiScheduleStatus(),
+        geminiModels: DEFAULT_GEMINI_MODELS_FALLBACK,
+        mediaStats
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/config') {
+      const body = await readJsonBody(req);
+      const saved = await saveMochiConfig(body);
+      const mediaStats = await getMochiMediaStats(saved.mediaDir);
+      sendJson(res, 200, {
+        ok: true,
+        config: sanitizeConfigForUi(saved),
+        mediaStats
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/login-1688') {
+      const result = await openMochiLoginBrowser('1688');
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/login-fb') {
+      const result = await openMochiLoginBrowser('fb');
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/upload-media') {
+      const body = await readJsonBody(req);
+      const saved = await saveMochiMediaBase64(body.fileName, body.dataBase64, body.mediaDir);
+      sendJson(res, 200, { ok: true, ...saved });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath.startsWith('/api/mochi/media/')) {
+      const config = await loadMochiConfig();
+      const rawName = decodeURIComponent(urlPath.slice('/api/mochi/media/'.length));
+      const safeName = path.basename(rawName);
+      const filePath = path.join(path.resolve(config.mediaDir), safeName);
+      try {
+        const buf = await fs.readFile(filePath);
+        const ext = path.extname(safeName).toLowerCase();
+        const mimeMap = {
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.webp': 'image/webp',
+          '.gif': 'image/gif',
+          '.bmp': 'image/bmp',
+          '.jfif': 'image/jpeg'
+        };
+        res.writeHead(200, {
+          'Content-Type': mimeMap[ext] || 'application/octet-stream',
+          'Cache-Control': 'public, max-age=3600'
+        });
+        res.end(buf);
+      } catch (err) {
+        sendJson(res, 404, { error: 'Khong tim thay anh Mochi.' });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/cleanup-orphans') {
+      const result = await cleanupOrphanMochiMedia();
+      const mediaStats = await getMochiMediaStats(result.mediaDir);
+      sendJson(res, 200, { ...result, mediaStats });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/ai-content') {
+      const body = await readJsonBody(req);
+      const result = await generateMochiAiContent(body);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/posts') {
+      const body = await readJsonBody(req);
+      const post = await upsertMochiPost(body);
+      const posts = await readMochiPosts();
+      sendJson(res, 200, { ok: true, post, posts });
+      return;
+    }
+
+    if (req.method === 'DELETE' && urlPath.startsWith('/api/mochi/posts/')) {
+      const postId = decodeURIComponent(urlPath.slice('/api/mochi/posts/'.length)).trim();
+      const result = await deleteMochiPost(postId);
+      if (!result.deleted) {
+        sendJson(res, 404, { error: 'Khong tim thay bai dang Mochi de xoa.' });
+        return;
+      }
+      const posts = await readMochiPosts();
+      sendJson(res, 200, { ok: true, deleted: true, id: postId, posts });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/post-now') {
+      const body = await readJsonBody(req);
+      let targetPostId = String(body.postId || '').trim();
+      if (!targetPostId && body.post && typeof body.post === 'object') {
+        const saved = await upsertMochiPost({ ...body.post, status: 'PENDING' });
+        targetPostId = saved.id;
+      }
+      if (!targetPostId) {
+        sendJson(res, 400, { error: 'Thieu postId de dang len Group Facebook Mochi.' });
+        return;
+      }
+      const result = await startMochiPostInBackground(targetPostId);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/mochi/scan-status') {
+      sendJson(res, 200, { ok: true, scan: getMochiScanStatus() });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/scan-1688') {
+      const body = await readJsonBody(req);
+      const result = await startMochiScan1688InBackground(body || {});
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/scan-stop') {
+      const result = stopMochiScan1688();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/mochi/schedule-status') {
+      sendJson(res, 200, { ok: true, schedule: getMochiScheduleStatus() });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/schedule-config') {
+      const body = await readJsonBody(req);
+      try {
+        const saved = await saveMochiConfig({
+          scheduleDefaultTime: body.scheduleDefaultTime !== undefined ? body.scheduleDefaultTime : body.defaultPostTime,
+          windowEndTime: body.windowEndTime !== undefined ? body.windowEndTime : body.scheduleWindowEndTime,
+          scheduleMaxPerDay: body.scheduleMaxPerDay !== undefined ? body.scheduleMaxPerDay : body.maxPostsPerDay,
+          scheduleIntervalMinutes: body.scheduleIntervalMinutes !== undefined ? body.scheduleIntervalMinutes : body.minGapMinutes
+        });
+        sendJson(res, 200, {
+          ok: true,
+          config: sanitizeConfigForUi(saved)
+        });
+      } catch (cfgErr) {
+        sendJson(res, cfgErr.statusCode || 400, { error: cfgErr.message || 'Cấu hình lịch không hợp lệ.' });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/queue/push') {
+      const body = await readJsonBody(req);
+      const postIds = Array.isArray(body && body.postIds) ? body.postIds : [];
+      if (!postIds.length) {
+        sendJson(res, 400, { error: 'Vui lòng tích chọn ít nhất 1 bài để đẩy lên hàng chờ đăng bài.' });
+        return;
+      }
+      const result = await pushMochiPostsToQueue(postIds, body || {});
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/queue/return-draft') {
+      const body = await readJsonBody(req);
+      const postId = String((body && body.postId) || '').trim();
+      if (!postId) {
+        sendJson(res, 400, { error: 'Thiếu postId để đưa bài về lại bảng nháp.' });
+        return;
+      }
+      const result = await returnMochiPostToDraft(postId);
+      if (!result.ok) {
+        sendJson(res, 404, { error: 'Không tìm thấy bài đăng để bỏ khỏi hàng chờ.' });
+        return;
+      }
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/auto-schedule') {
+      const body = await readJsonBody(req);
+      const result = await autoScheduleMochiPosts(body || {});
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/schedule-batch') {
+      const result = await startMochiScheduleBatchInBackground();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/schedule-stop') {
+      const result = stopMochiScheduleBatch();
+      sendJson(res, 200, result);
       return;
     }
 

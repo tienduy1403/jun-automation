@@ -73,6 +73,93 @@ function openChiakiLoginChrome() {
   return { pid: child.pid, profileDir: CHIAKI_PROFILE_DIR };
 }
 
+const CHIAKI_LOGIN_URL = 'https://seller.chiaki.vn/login';
+let chiakiReloginContext = null;
+let chiakiReloginOpening = false;
+
+function isChiakiReloginOpen() {
+  return Boolean(chiakiReloginContext || chiakiReloginOpening);
+}
+
+async function openChiakiReloginSession() {
+  if (chiakiStatus.running) {
+    const err = new Error('Chiaki Video Worker đang chạy. Vui lòng dừng worker trước khi đăng nhập lại.');
+    err.statusCode = 409;
+    throw err;
+  }
+  if (chiakiReloginOpening) {
+    const err = new Error('Đang mở cửa sổ Chrome đăng nhập Chiaki Video. Vui lòng chờ vài giây.');
+    err.statusCode = 409;
+    throw err;
+  }
+  if (chiakiReloginContext) {
+    try {
+      const p = chiakiReloginContext.pages()[0];
+      if (p && !p.isClosed()) {
+        await p.bringToFront();
+        return {
+          ok: true,
+          alreadyOpen: true,
+          profilePath: CHIAKI_PROFILE_DIR,
+          url: CHIAKI_LOGIN_URL,
+          message: 'Cửa sổ đăng nhập Chiaki Video đang mở sẵn. Hãy đăng nhập xong rồi đóng hoàn toàn cửa sổ đó.'
+        };
+      }
+    } catch (_) {}
+    chiakiReloginContext = null;
+  }
+
+  chiakiReloginOpening = true;
+  try {
+    fsSync.mkdirSync(CHIAKI_PROFILE_DIR, { recursive: true });
+    await writeLog('INFO', `[chiaki:relogin] Dang mo Chrome dang nhap lai voi profile: ${CHIAKI_PROFILE_DIR} -> ${CHIAKI_LOGIN_URL}`);
+
+    const launchOpts = {
+      headless: false,
+      viewport: null,
+      args: [
+        '--disable-blink-features=AutomationControlled',
+        '--no-first-run',
+        '--no-default-browser-check'
+      ]
+    };
+    let ctx;
+    try {
+      ctx = await chromium.launchPersistentContext(CHIAKI_PROFILE_DIR, {
+        ...launchOpts,
+        channel: 'chrome'
+      });
+    } catch (chromeErr) {
+      await writeLog('WARN', `[chiaki:relogin] channel chrome loi (${chromeErr.message}), thu Chromium mac dinh...`);
+      ctx = await chromium.launchPersistentContext(CHIAKI_PROFILE_DIR, launchOpts);
+    }
+
+    chiakiReloginContext = ctx;
+    ctx.on('close', () => {
+      chiakiReloginContext = null;
+      writeLog('INFO', `[chiaki:relogin] Da dong cua so dang nhap lai Chiaki Video (profile: ${CHIAKI_PROFILE_DIR}).`).catch(() => {});
+    });
+
+    const page = ctx.pages()[0] || (await ctx.newPage());
+    await page.goto(CHIAKI_LOGIN_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((e) => {
+      writeLog('WARN', `[chiaki:relogin] goto canh bao: ${e.message}`).catch(() => {});
+    });
+
+    return {
+      ok: true,
+      alreadyOpen: false,
+      profilePath: CHIAKI_PROFILE_DIR,
+      url: CHIAKI_LOGIN_URL,
+      message: `Đã mở Chrome thật (profile Chiaki Video: ${CHIAKI_PROFILE_DIR}). Hãy đăng nhập xong, đóng hoàn toàn cửa sổ Chrome đó rồi bấm chạy lại.`
+    };
+  } catch (err) {
+    chiakiReloginContext = null;
+    throw err;
+  } finally {
+    chiakiReloginOpening = false;
+  }
+}
+
 function isLoginRedirect(url) {
   if (!url) return false;
   return url.includes('/login') || url.includes('accounts.google.com');
@@ -410,6 +497,8 @@ async function runChiakiQueue(options = {}) {
 module.exports = {
   CHIAKI_PROFILE_DIR,
   openChiakiLoginChrome,
+  openChiakiReloginSession,
+  isChiakiReloginOpen,
   runChiakiQueue,
   getChiakiStatus
 };

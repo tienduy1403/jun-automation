@@ -270,6 +270,192 @@
       .threads-comment-sticky-bar-inner { gap: 6px; }
       .threads-comment-sticky-bar-inner button { padding: 7px 11px; font-size: 12px; }
     }
+
+    /* === MOCHI-AUTO === */
+    #tab-mochi .mochi-badge-phase2 {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+    }
+    #tab-mochi .mochi-queue-card {
+      border: 2px solid #6366f1;
+      border-radius: 12px;
+      background: #ffffff;
+      overflow: hidden;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 14px rgba(79, 70, 229, 0.09);
+    }
+    #tab-mochi .mochi-queue-card-header {
+      background: linear-gradient(90deg, #eef2ff 0%, #e0e7ff 100%);
+      border-bottom: 2px solid #c7d2fe;
+      padding: 10px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    #tab-mochi .mochi-queue-num-badge {
+      display: inline-block;
+      background: #4338ca;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      letter-spacing: 0.4px;
+    }
+    #tab-mochi .mochi-queue-sched-pill {
+      display: inline-block;
+      background: #ede9fe;
+      color: #5b21b6;
+      border: 1px solid #c4b5fd;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    #tab-mochi .mochi-queue-card-body {
+      padding: 16px;
+    }
+    #tab-mochi .mochi-queue-sched-box {
+      background: #f5f3ff;
+      border: 1px solid #ddd6fe;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 12px;
+    }
+    #tab-mochi .mochi-dropzone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    #tab-mochi .mochi-dropzone.dragover {
+      border-color: var(--primary);
+      background: #fff7ed;
+    }
+    #tab-mochi .mochi-thumb-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    #tab-mochi .mochi-thumb-item {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #fff;
+      aspect-ratio: 1 / 1;
+    }
+    #tab-mochi .mochi-thumb-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    #tab-mochi .mochi-thumb-remove {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(220, 38, 38, 0.9);
+      color: #fff;
+      font-weight: 700;
+      font-size: 12px;
+      line-height: 22px;
+      padding: 0;
+      cursor: pointer;
+    }
+    #tab-mochi .mochi-cost-box {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    #tab-mochi .mochi-cost-value {
+      font-size: 20px;
+      font-weight: 800;
+      color: #047857;
+    }
+    #tab-mochi .mochi-cost-formula {
+      font-size: 12px;
+      color: #065f46;
+    }
+    #tab-mochi .mochi-status-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    #tab-mochi .mochi-st-DRAFT { background: #e5e7eb; color: #374151; }
+    #tab-mochi .mochi-st-PENDING { background: #fef3c7; color: #92400e; }
+    #tab-mochi .mochi-st-SCHEDULED { background: #ede9fe; color: #5b21b6; }
+    #tab-mochi .mochi-st-DONE { background: #d1fae5; color: #065f46; }
+    #tab-mochi .mochi-st-FAILED { background: #fee2e2; color: #991b1b; }
+    #tab-mochi .mochi-actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    @media (max-width: 768px) {
+      #tab-mochi .mochi-actions-row button {
+        flex: 1 1 calc(50% - 8px);
+        min-height: 40px;
+      }
+      #tab-mochi .mochi-thumb-grid {
+        grid-template-columns: repeat(3, 1fr);
+      }
+    }
+  
+
+    #tab-facebook { padding-bottom: 110px; }
+    .fb-reels-sticky-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-top: 1px solid var(--border);
+      box-shadow: 0 -4px 16px rgba(17, 24, 39, 0.08);
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    }
+    .fb-reels-sticky-bar-inner {
+      max-width: 1208px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    @media (max-width: 500px) {
+      #tab-facebook { padding-bottom: calc(150px + env(safe-area-inset-bottom)) !important; }
+      .fb-reels-sticky-bar { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+      .fb-reels-sticky-bar-inner { gap: 6px; }
+      .fb-reels-sticky-bar-inner button { padding: 7px 10px; font-size: 12px; }
+    }
   </style>
 </head>
 <body>
@@ -285,6 +471,7 @@
         <button type="button" id="tabBtnInstagram" class="outline" onclick="switchTab('instagram')">Instagram</button>
         <button type="button" id="tabBtnYoutube" class="outline" onclick="switchTab('youtube')">YouTube Shorts</button>
         <button type="button" id="tabBtnChiaki" class="outline" onclick="switchTab('chiaki')">Chiaki Video</button>
+        <button type="button" id="tabBtnMochi" class="outline" onclick="switchTab('mochi')">Mochi-Auto</button>
       </div>
     </div>
     <div id="workerBadge" style="font-size:13px;font-weight:600;color:var(--muted);">Trạng thái: Đang tải...</div>
@@ -653,9 +840,8 @@
       </div>
     </section>
 
-    <section class="card">
-      <h2>3. Điều khiển Chạy Facebook Reels</h2>
-      <div class="row-actions">
+    <div class="fb-reels-sticky-bar">
+      <div class="fb-reels-sticky-bar-inner">
         <button type="button" class="warn" id="fb_btnDryRun" onclick="triggerFbRun(true)">Chạy thử 1 video (Dry Run)</button>
         <button type="button" class="success" id="fb_btnRealRun" onclick="triggerFbRun(false)">Bắt đầu chạy thật Facebook</button>
         <button type="button" class="outline" id="fb_btnStop" onclick="stopFbWorker(false)">Dừng</button>
@@ -663,7 +849,7 @@
         <button type="button" class="outline" onclick="loadFbState()">Làm mới trạng thái</button>
         <button type="button" class="outline" style="border-color:#2563eb;color:#2563eb;" onclick="openFbLogin()">Đăng nhập lại</button>
       </div>
-    </section>
+    </div>
   </div>
 
   <!-- TAB INSTAGRAM (ĐỘC LẬP HOÀN TOÀN) -->
@@ -1707,6 +1893,7 @@
       document.getElementById('tab-youtube').style.display = tab === 'youtube' ? 'grid' : 'none';
       document.getElementById('tab-threads-comment').style.display = tab === 'threads-comment' ? 'grid' : 'none';
       document.getElementById('tab-chiaki').style.display = tab === 'chiaki' ? 'grid' : 'none';
+      document.getElementById('tab-mochi').style.display = tab === 'mochi' ? 'grid' : 'none';
       document.getElementById('tabBtnShopee').className = tab === 'shopee' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreads').className = tab === 'threads' ? 'primary' : 'outline';
       document.getElementById('tabBtnFacebook').className = tab === 'facebook' ? 'primary' : 'outline';
@@ -1714,12 +1901,14 @@
       document.getElementById('tabBtnYoutube').className = tab === 'youtube' ? 'primary' : 'outline';
       document.getElementById('tabBtnThreadsComment').className = tab === 'threads-comment' ? 'primary' : 'outline';
       document.getElementById('tabBtnChiaki').className = tab === 'chiaki' ? 'primary' : 'outline';
+      document.getElementById('tabBtnMochi').className = tab === 'mochi' ? 'primary' : 'outline';
       if (tab === 'threads') loadThreadsState();
       if (tab === 'facebook') loadFbState();
       if (tab === 'instagram') loadIgState();
       if (tab === 'youtube') loadYtState();
       if (tab === 'threads-comment') loadTcState();
       if (tab === 'chiaki') loadChiakiState();
+      if (tab === 'mochi') loadMochiState();
     }
 
     let tState = { campaign: {}, queue: [], threadsRunning: false };
@@ -3640,7 +3829,7 @@
       <div class="actions" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
         <button type="button" class="primary" onclick="ckSaveAndScan()">Lưu &amp; Quét Video</button>
         <button type="button" class="outline" onclick="ckReschedule()">Chia lại lịch</button>
-        <button type="button" class="outline" onclick="ckOpenLogin()">Đăng nhập lại</button>
+        <button type="button" class="outline" id="ck_btnRelogin" onclick="ckOpenLogin()">Đăng nhập lại</button>
         <button type="button" class="outline" onclick="ckResetStatus()">Làm mới trạng thái</button>
       </div>
 
@@ -3676,9 +3865,12 @@
     </section>
 
     <section class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <h2 style="margin:0;">Hàng đợi Chiaki Video (<span id="ck_queueCount">0</span>)</h2>
-        <button type="button" class="primary" onclick="ckSaveQueueEdits()">Lưu thay đổi danh sách</button>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="outline" id="ck_btnResetFailed" onclick="ckResetFailed()">Đưa video lỗi về PENDING</button>
+          <button type="button" class="primary" onclick="ckSaveQueueEdits()">Lưu thay đổi danh sách</button>
+        </div>
       </div>
       <div style="overflow:auto; max-height:680px;">
         <table>
@@ -3693,6 +3885,257 @@
             </tr>
           </thead>
           <tbody id="ck_queueBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="tab-mochi" class="container" style="display:none;">
+    <!-- 1. Cấu hình & Tài khoản Mochi-Auto -->
+    <section class="card">
+      <h2>1. Cấu hình &amp; Tài khoản — Mochi-Auto</h2>
+      <div class="grid-2">
+        <div>
+          <label for="mc_fbGroupUrl">Link Group Facebook Mochi</label>
+          <input type="text" id="mc_fbGroupUrl" placeholder="https://www.facebook.com/groups/..." />
+        </div>
+        <div>
+          <label for="mc_mediaDir">Thư mục lưu ảnh sản phẩm (tự tạo &amp; chống trùng SHA-256)</label>
+          <input type="text" id="mc_mediaDir" placeholder="E:\My Drive\WorkSpace\Mochi" />
+          <div id="mc_mediaStatsHint" style="font-size:12px;color:var(--muted);margin-top:4px;">Đang tải thống kê thư mục ảnh...</div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-top:12px;">
+        <div>
+          <label for="mc_geminiApiKey">Gemini API Key riêng cho Mochi (tùy chọn — để trống sẽ dùng key sẵn có)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="password" id="mc_geminiApiKey" placeholder="Để trống nếu dùng fallback từ Threads Auto-Comment" autocomplete="off" />
+            <button type="button" class="outline" onclick="mcClearOwnGeminiKey()" title="Xóa key riêng để dùng fallback" style="white-space:nowrap;">Dùng fallback</button>
+          </div>
+          <div id="mc_geminiKeyHint" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+          <div id="mc_geminiModelsList" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;"></div>
+        </div>
+        <div>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:24px;cursor:pointer;">
+            <input type="checkbox" id="mc_autoMinimizeBrowser" style="width:auto;" />
+            <span>Tự động thu nhỏ cửa sổ Chrome khi đăng bài (không áp dụng cho 2 nút Đăng nhập)</span>
+          </label>
+          <div style="font-size:12px;color:var(--muted);margin-top:8px;">
+            2 Chrome profile tách riêng: <code>profiles\mochi-auto\chrome_profile_1688</code> và <code>profiles\mochi-auto\chrome_profile_fb</code>.
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-top:12px;">
+        <div>
+          <label for="mc_shopUrls">
+            Danh sách link shop 1688 (mỗi dòng 1 link)
+            <span class="mochi-badge-phase2">Sẵn sàng cho Giai đoạn 2: Quét tự động</span>
+          </label>
+          <textarea id="mc_shopUrls" rows="3" placeholder="https://shop...1688.com&#10;https://shop...1688.com"></textarea>
+        </div>
+        <div>
+          <label for="mc_criteria">
+            Tiêu chí sản phẩm (ví dụ: mùa đông, bán chạy, đồ bé gái/bé trai...)
+            <span class="mochi-badge-phase2">Sẵn sàng cho Giai đoạn 2: Quét tự động</span>
+          </label>
+          <textarea id="mc_criteria" rows="3" placeholder="Đồ thu đông, bán chạy, chất mềm mịn, dễ mặc cho bé..."></textarea>
+        </div>
+      </div>
+
+      <div class="mochi-actions-row" style="margin-top:14px;">
+        <button type="button" class="primary" onclick="mcSaveConfig()">💾 Lưu cấu hình</button>
+        <button type="button" class="outline" onclick="mcOpenLogin('1688')">🔐 Đăng nhập 1688</button>
+        <button type="button" class="outline" onclick="mcOpenLogin('fb')">🔐 Đăng nhập Facebook Mochi</button>
+        <button type="button" class="outline" onclick="mcCleanupOrphans()">🧹 Dọn ảnh thừa (mồ côi)</button>
+      </div>
+      <div id="mc_configNotice" style="font-size:13px;margin-top:8px;"></div>
+
+      <div style="margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">🤖 Giai đoạn 2 — Quét Shop 1688 tự động, lọc AI Gemini &amp; tạo bài nháp DRAFT</div>
+        <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+          <div style="width:155px;">
+            <label for="mc_scanLimitPerShop" style="font-size:12px;margin-bottom:4px;">Số mẫu quét / shop</label>
+            <input type="number" id="mc_scanLimitPerShop" min="3" max="30" value="15" />
+          </div>
+          <div style="width:165px;">
+            <label for="mc_scanTopPerShop" style="font-size:12px;margin-bottom:4px;">Chọn Top AI / shop (1–3)</label>
+            <input type="number" id="mc_scanTopPerShop" min="1" max="3" value="2" />
+          </div>
+          <button type="button" id="mc_btnScan1688" class="primary" onclick="mcStartScan1688()">🔍 Quét Shop 1688 theo tiêu chí</button>
+          <button type="button" id="mc_btnStopScan1688" class="danger" onclick="mcStopScan1688()" style="display:none;">⏹ Dừng quét</button>
+        </div>
+        <div id="mc_scanStatusBox" style="margin-top:10px;padding:9px 11px;border-radius:6px;background:#fff;border:1px solid var(--border);font-size:12.5px;color:var(--muted);">
+          Trạng thái quét 1688: Sẵn sàng (sau khi quét xong sẽ đổ bài vào hàng chờ duyệt DRAFT, không tự đăng Facebook).
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Hàng chờ đăng bài (Vùng trên — Card chi tiết highlight + Lên lịch sẵn) -->
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2 style="margin:0;border:none;padding:0;">2. Hàng chờ đăng bài</h2>
+          <span id="mc_queueCountBadge" style="display:inline-block;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;">0 bài đang chờ</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="mc_workerStatus" style="font-size:12px;font-weight:600;color:var(--muted);">Trạng thái: Sẵn sàng</span>
+          <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="mcToggleManualForm()">➕ Tạo bài thủ công</button>
+        </div>
+      </div>
+
+      <!-- Cấu hình lịch bền vững & Chạy lên lịch hàng loạt -->
+      <div style="margin-bottom:14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc;">
+        <div style="font-weight:700;font-size:13px;margin-bottom:8px;">📅 Cấu hình lịch đăng bền vững &amp; Lên lịch hàng loạt (Facebook Group Schedule)</div>
+        <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+          <div style="width:130px;">
+            <label for="mc_schedDefaultTime" style="font-size:12px;margin-bottom:4px;">Giờ đăng mặc định</label>
+            <input type="time" id="mc_schedDefaultTime" value="09:00" />
+          </div>
+          <div style="padding-bottom:9px;font-weight:700;color:var(--muted);">→</div>
+          <div style="width:135px;">
+            <label for="mc_schedWindowEndTime" style="font-size:12px;margin-bottom:4px;">Đến giờ (giới hạn)</label>
+            <input type="time" id="mc_schedWindowEndTime" value="21:00" />
+          </div>
+          <div style="width:145px;">
+            <label for="mc_schedMaxPerDay" style="font-size:12px;margin-bottom:4px;">Số bài tối đa / ngày</label>
+            <input type="number" id="mc_schedMaxPerDay" min="1" max="10" value="1" />
+          </div>
+          <div style="width:145px;">
+            <label for="mc_schedIntervalMinutes" style="font-size:12px;margin-bottom:4px;">Giãn cách giờ (phút)</label>
+            <input type="number" id="mc_schedIntervalMinutes" min="15" max="720" step="15" value="180" />
+          </div>
+          <button type="button" class="outline" onclick="mcSaveScheduleConfig()">💾 Lưu cấu hình lịch</button>
+          <button type="button" id="mc_btnAutoSchedule" class="outline" onclick="mcAutoSchedule()">📅 Chia lại lịch hàng chờ</button>
+          <button type="button" id="mc_btnScheduleBatch" class="primary" onclick="mcStartScheduleBatch()">🚀 Chạy lên lịch hàng loạt</button>
+          <button type="button" id="mc_btnStopSchedule" class="danger" onclick="mcStopScheduleBatch()" style="display:none;">⏹ Dừng</button>
+        </div>
+        <div id="mc_scheduleStatusBox" style="margin-top:10px;padding:8px 11px;border-radius:6px;background:#fff;border:1px solid var(--border);font-size:12.5px;color:var(--muted);">
+          Trạng thái lên lịch: Sẵn sàng (bài đẩy lên hàng chờ sẽ tự gán ngày/giờ chống trùng theo cấu hình đã lưu bền vững).
+        </div>
+      </div>
+
+      <!-- Form tạo/sửa bài thủ công (ẩn gọn, bật khi bấm 'Tạo bài thủ công' hoặc 'Sửa' bài nháp) -->
+      <div id="mc_manualFormCard" style="display:none;margin-bottom:16px;padding:16px;border:2px dashed #94a3b8;border-radius:10px;background:#f8fafc;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h3 id="mc_formHeading" style="margin:0;font-size:15px;">Tạo bài thủ công &amp; Tính COST</h3>
+          <button type="button" class="outline" style="padding:4px 10px;font-size:12px;" onclick="mcToggleManualForm(false)">✕ Đóng</button>
+        </div>
+        <input type="hidden" id="mc_editingPostId" value="" />
+
+        <div style="margin-bottom:12px;">
+          <label>Ảnh sản phẩm (khuyến nghị 4–6 ảnh — tự lưu vào thư mục Mochi &amp; chống trùng SHA-256)</label>
+          <div id="mc_dropzone" class="mochi-dropzone" onclick="document.getElementById('mc_imageInput').click()">
+            <div style="font-weight:600;font-size:14px;">📸 Bấm chọn hoặc kéo thả 4–6 ảnh vào đây</div>
+            <div id="mc_uploadHint" style="font-size:12px;color:var(--muted);margin-top:4px;">Hỗ trợ JPG, PNG, WEBP. Trùng nội dung (SHA-256) sẽ tự tái sử dụng file cũ.</div>
+          </div>
+          <input type="file" id="mc_imageInput" accept="image/*" multiple style="display:none;" onchange="mcHandleFilesSelected(this.files)" />
+          <div id="mc_thumbGrid" class="mochi-thumb-grid"></div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="mc_title">Tên / ghi chú ngắn sản phẩm (tùy chọn — giúp AI viết sát hơn)</label>
+            <input type="text" id="mc_title" placeholder="Ví dụ: Bộ nỉ gấu lót lông bé trai bé gái siêu ấm" />
+          </div>
+          <div>
+            <label for="mc_sizeText">Size sản phẩm</label>
+            <input type="text" id="mc_sizeText" placeholder="Ví dụ: 66-90 hoặc 80-130" oninput="mcSyncCostAndCaption(false)" />
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top:12px;">
+          <div>
+            <label for="mc_priceNdt">Giá 1688 (NDT)</label>
+            <input type="number" id="mc_priceNdt" min="0" step="0.1" placeholder="Ví dụ: 25" oninput="mcSyncCostAndCaption(false)" />
+          </div>
+          <div>
+            <label for="mc_quantity">Số lượng sản phẩm trong đơn</label>
+            <select id="mc_quantity" onchange="mcSyncCostAndCaption(false)">
+              <option value="1">1 sản phẩm (ship VN: 15.000đ)</option>
+              <option value="2">Từ 2 sản phẩm trở lên (ship VN: 30.000đ)</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;font-size:13px;font-weight:600;">
+              <input type="checkbox" id="mc_isFullSet" style="width:auto;" onchange="mcOnFullSetToggle()" />
+              <span>Bán cả set (Fullset)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="mochi-cost-box" style="margin-top:12px;">
+          <div>
+            <div style="font-size:12px;font-weight:600;color:#065f46;">GIÁ COST TỰ ĐỘNG</div>
+            <div id="mc_costFormula" class="mochi-cost-formula">Nhập giá 1688 (NDT) để tính tự động</div>
+          </div>
+          <div id="mc_costDisplay" class="mochi-cost-value">0đ</div>
+        </div>
+
+        <div class="grid-2" style="margin-top:12px;">
+          <div>
+            <label for="mc_postCode">Dòng 1 — Mã bài tự tăng theo ngày (+07:00)</label>
+            <input type="text" id="mc_postCode" placeholder="Ví dụ: M231226.01" oninput="mcSyncCostAndCaption(false)" />
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+              <label for="mc_aiContent" style="margin:0;">Dòng 2 — Content ngắn do AI viết</label>
+              <button type="button" id="mc_btnAiContent" class="outline" style="padding:4px 10px;font-size:12px;" onclick="mcGenerateAiContent()">✨ AI viết 1 dòng content</button>
+            </div>
+            <input type="text" id="mc_aiContent" placeholder="Bấm 'AI viết 1 dòng content' hoặc tự nhập 1 dòng ngắn..." oninput="mcSyncCostAndCaption(false)" />
+            <div id="mc_aiMeta" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <label for="mc_finalCaption" style="margin:0;">Xem trước &amp; chỉnh sửa bài đăng hoàn chỉnh (khung 4 dòng chuẩn)</label>
+            <button type="button" class="outline" style="padding:4px 10px;font-size:12px;" onclick="mcSyncCostAndCaption(true)">↻ Ghép lại theo khung chuẩn</button>
+          </div>
+          <textarea id="mc_finalCaption" rows="5" placeholder="M231226.01&#10;Set áo len chân váy dạ này mặc lên tôn da lắm&#10;Size từ 73-100&#10;Fullset #325k" oninput="mcCaptionManuallyEdited = true"></textarea>
+        </div>
+
+        <div class="mochi-actions-row" style="margin-top:14px;">
+          <button type="button" class="outline" onclick="mcSavePost('DRAFT')">💾 Lưu vào bảng dưới (DRAFT)</button>
+          <button type="button" class="primary" onclick="mcSaveManualToQueue()">⬆️ Lưu &amp; Đẩy lên hàng chờ (lên lịch sẵn)</button>
+          <button type="button" class="outline" onclick="mcPostNowFromForm()">🚀 Đăng ngay lên Group Mochi</button>
+          <button type="button" class="outline" onclick="mcResetPostForm()">↻ Làm trống form</button>
+        </div>
+        <div id="mc_formNotice" style="font-size:13px;margin-top:8px;"></div>
+      </div>
+
+      <!-- Danh sách card các bài đang trong hàng chờ (PENDING) -->
+      <div id="mc_queueCardsContainer">
+        <div style="text-align:center;color:var(--muted);padding:20px;border:1px dashed var(--border);border-radius:10px;background:#f8fafc;">Chưa có bài nào trong hàng chờ đăng bài. Hãy tích chọn bài từ bảng bài AI quét được bên dưới rồi bấm <strong>"⬆️ Đẩy lên hàng chờ đăng bài"</strong>.</div>
+      </div>
+    </section>
+
+    <!-- 3. Danh sách bài AI quét được & Lịch sử (Vùng dưới — giữ nguyên bố cục + thêm checkbox & nút đẩy lên hàng chờ) -->
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
+        <h2 style="margin:0;border:none;padding:0;">3. Danh sách bài AI quét được &amp; Lịch sử</h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="mc_btnPushToQueue" class="primary" style="padding:6px 12px;font-size:12.5px;" onclick="mcPushSelectedToQueue()">⬆️ Đẩy lên hàng chờ đăng bài</button>
+          <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="loadMochiState(true)">↻ Làm mới</button>
+        </div>
+      </div>
+      <div id="mc_tableNotice" style="font-size:12.5px;margin-bottom:8px;min-height:16px;"></div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;text-align:center;"><input type="checkbox" id="mc_selectAllDrafts" style="width:auto;cursor:pointer;" title="Chọn tất cả bài nháp/lỗi" onchange="mcToggleSelectAllTable(this.checked)" /></th>
+              <th style="width:90px;">Ảnh</th>
+              <th>Nội dung &amp; Thông tin</th>
+              <th style="width:145px;">Thời gian hẹn đăng</th>
+              <th style="width:120px;">Giá COST</th>
+              <th style="width:115px;">Trạng thái</th>
+              <th style="width:165px;">Hành động</th>
+            </tr>
+          </thead>
+          <tbody id="mc_postsBody">
+            <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">Chưa có bài đăng Mochi nào.</td></tr>
+          </tbody>
         </table>
       </div>
     </section>
@@ -3926,8 +4369,59 @@
     }
 
     async function ckOpenLogin() {
-      await fetch('/api/chiaki/open-login', { method: 'POST' });
-      alert('Đã mở Google Chrome thật tới trang đăng nhập Chiaki. Hãy đăng nhập xong rồi quay lại chạy.');
+      const btn = document.getElementById('ck_btnRelogin');
+      const prevText = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Đang mở Chrome...';
+      }
+      try {
+        const res = await fetch('/api/chiaki/open-login', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          alert('Không thể mở đăng nhập Chiaki Video: ' + (data.error || ('HTTP ' + res.status)));
+          return;
+        }
+        alert(data.message || 'Đã mở Google Chrome thật tới trang đăng nhập Chiaki. Hãy đăng nhập xong rồi đóng cửa sổ Chrome đó.');
+      } catch (err) {
+        alert('Lỗi kết nối khi mở đăng nhập Chiaki Video: ' + (err && err.message ? err.message : err));
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = prevText || 'Đăng nhập lại';
+        }
+      }
+    }
+
+    async function ckResetFailed() {
+      const btn = document.getElementById('ck_btnResetFailed');
+      const prevText = btn ? btn.textContent : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Đang xử lý...';
+      }
+      try {
+        const res = await fetch('/api/chiaki/reset-failed', { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          alert('Không thể đưa video lỗi về PENDING: ' + (data.error || ('HTTP ' + res.status)));
+          return;
+        }
+        await loadChiakiState();
+        const count = Number(data.count ?? data.resetCount ?? 0);
+        if (count > 0) {
+          alert('Đã đưa ' + count + ' video lỗi về PENDING.');
+        } else {
+          alert('Không có video lỗi nào cần đưa về PENDING.');
+        }
+      } catch (err) {
+        alert('Lỗi kết nối khi đưa video lỗi về PENDING: ' + (err && err.message ? err.message : err));
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = prevText || 'Đưa video lỗi về PENDING';
+        }
+      }
     }
 
     async function ckResetStatus() {
@@ -3974,5 +4468,1439 @@
       </div>
     </div>
   </div>
+
+  <script>
+    let mcConfigInitialized = false;
+    let mcStateCache = null;
+    let mcCurrentImages = [];
+    let mcCaptionManuallyEdited = false;
+    let mcPollTimer = null;
+
+    function mcFormatVnd(amount) {
+      const n = Math.round(Number(amount) || 0);
+      return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') + 'đ';
+    }
+
+    function mcCalculateCost(ndtRaw, qtyRaw) {
+      const ndt = Number(ndtRaw);
+      const safeNdt = Number.isFinite(ndt) && ndt >= 0 ? ndt : 0;
+      const qty = Math.max(1, Math.floor(Number(qtyRaw) || 1));
+      const shipVnVnd = qty <= 1 ? 15000 : 30000;
+      const baseVnd = Math.round(safeNdt * 4000);
+      const marginVnd = 50000;
+      const costVnd = baseVnd + shipVnVnd + marginVnd;
+      return { price1688Ndt: safeNdt, quantity: qty, baseVnd, shipVnVnd, marginVnd, costVnd };
+    }
+
+    function mcGetVietnamDatePrefix() {
+      const vn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+      const dd = String(vn.getUTCDate()).padStart(2, '0');
+      const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+      const yy = String(vn.getUTCFullYear() % 100).padStart(2, '0');
+      return 'M' + dd + mm + yy + '.';
+    }
+
+    function mcComputeNextPostCode(postsList) {
+      const prefix = mcGetVietnamDatePrefix();
+      const prefixUpper = prefix.toUpperCase();
+      const list = Array.isArray(postsList) ? postsList : ((mcStateCache && mcStateCache.posts) || []);
+      let maxSeq = 0;
+      for (const p of list) {
+        const candidates = [];
+        if (p && p.postCode) candidates.push(String(p.postCode).trim());
+        if (p && p.finalCaption) {
+          const firstLine = String(p.finalCaption).split(/\r?\n/)[0].trim();
+          if (firstLine) candidates.push(firstLine);
+        }
+        for (const code of candidates) {
+          if (code.toUpperCase().startsWith(prefixUpper)) {
+            const suffix = code.slice(prefix.length).trim();
+            if (/^\d+$/.test(suffix)) {
+              const num = parseInt(suffix, 10);
+              if (Number.isFinite(num) && num > maxSeq) maxSeq = num;
+            }
+          }
+        }
+      }
+      return prefix + String(maxSeq + 1).padStart(2, '0');
+    }
+
+    function mcFormatHashPrice(costVnd) {
+      return '#' + Math.round((Number(costVnd) || 0) / 1000) + 'k';
+    }
+
+    function mcFormatSizeLine(sizeText) {
+      let s = String(sizeText || '').replace(/\r?\n+/g, ' ').trim();
+      s = s.replace(/^(?:size|sz)\s*[:：\-]?\s*/i, '').trim();
+      s = s.replace(/^từ\s+/i, '').trim();
+      s = s.replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      return s ? ('Size từ ' + s) : 'Size từ';
+    }
+
+    function mcBuildCaptionText(postCode, aiLine, sizeText, costVnd, isFullSet, splitPricing) {
+      const code = String(postCode || '').replace(/\r?\n+/g, ' ').trim();
+      const line2 = String(aiLine || '').replace(/\r?\n+/g, ' ').trim();
+      const hasSplit = Boolean(splitPricing && splitPricing.enabled && splitPricing.priceLine);
+      const hashPrice = mcFormatHashPrice(costVnd);
+      const priceLine = hasSplit ? String(splitPricing.priceLine).trim() : (isFullSet ? ('Fullset ' + hashPrice) : hashPrice);
+      const lines = [];
+      if (code) lines.push(code);
+      if (line2) lines.push(line2);
+      lines.push(mcFormatSizeLine(sizeText));
+      lines.push(priceLine);
+      return lines.join('\n');
+    }
+
+    function mcSyncCostAndCaption(forceCaption) {
+      const codeInput = document.getElementById('mc_postCode');
+      let postCodeVal = codeInput ? codeInput.value.trim() : '';
+      if (!postCodeVal && !document.getElementById('mc_editingPostId').value.trim()) {
+        postCodeVal = mcComputeNextPostCode();
+        if (codeInput) codeInput.value = postCodeVal;
+      }
+      const ndtVal = document.getElementById('mc_priceNdt').value;
+      const qtyVal = document.getElementById('mc_quantity').value;
+      const sizeVal = document.getElementById('mc_sizeText').value;
+      const aiVal = document.getElementById('mc_aiContent').value;
+      const isFullSet = Boolean(document.getElementById('mc_isFullSet') && document.getElementById('mc_isFullSet').checked);
+      const cost = mcCalculateCost(ndtVal, qtyVal);
+      const priceLabel = isFullSet ? ('Fullset ' + mcFormatHashPrice(cost.costVnd)) : mcFormatHashPrice(cost.costVnd);
+
+      document.getElementById('mc_costDisplay').textContent = ndtVal === '' ? '0đ' : (mcFormatVnd(cost.costVnd) + ' (' + mcFormatHashPrice(cost.costVnd) + ')');
+      if (ndtVal === '') {
+        document.getElementById('mc_costFormula').textContent = 'Nhập giá 1688 (NDT) để tính tự động';
+      } else {
+        document.getElementById('mc_costFormula').textContent =
+          '(' + cost.price1688Ndt + ' NDT × 4.000 = ' + mcFormatVnd(cost.baseVnd) + ') + Ship VN ' +
+          mcFormatVnd(cost.shipVnVnd) + ' + 50.000đ = ' + mcFormatVnd(cost.costVnd) + ' → ' + priceLabel;
+      }
+
+      if (forceCaption) {
+        mcCaptionManuallyEdited = false;
+      }
+      if (!mcCaptionManuallyEdited) {
+        document.getElementById('mc_finalCaption').value = mcBuildCaptionText(postCodeVal, aiVal, sizeVal, ndtVal === '' ? 0 : cost.costVnd, isFullSet);
+      }
+    }
+
+    function mcOnFullSetToggle() {
+      const isFullSet = Boolean(document.getElementById('mc_isFullSet') && document.getElementById('mc_isFullSet').checked);
+      const capEl = document.getElementById('mc_finalCaption');
+      if (!mcCaptionManuallyEdited || !capEl || !capEl.value.trim()) {
+        mcSyncCostAndCaption(false);
+        return;
+      }
+      // Cap nhat chi dong gia (#xxxk <-> Fullset #xxxk), giu nguyen 3 dong tren va ghi chu them
+      const lines = capEl.value.split(/\r?\n/);
+      let targetIdx = -1;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (/#\d+k\b/i.test(lines[i])) {
+          targetIdx = i;
+          break;
+        }
+      }
+      if (targetIdx >= 0) {
+        if (isFullSet) {
+          if (!/full\s*set\s+#\d+k/i.test(lines[targetIdx])) {
+            lines[targetIdx] = lines[targetIdx].replace(/(#\d+k\b)/i, 'Fullset $1');
+          }
+        } else {
+          lines[targetIdx] = lines[targetIdx].replace(/full\s*set\s+(#\d+k\b)/i, '$1');
+        }
+        capEl.value = lines.join('\n');
+      }
+      mcSyncCostAndCaption(false);
+    }
+
+    function mcSetNotice(elId, text, isError) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      el.style.color = isError ? 'var(--danger)' : 'var(--success)';
+      el.textContent = text || '';
+    }
+
+    function mcPathToPreviewUrl(imgPath) {
+      const s = String(imgPath || '');
+      const parts = s.split(/[\\/]/);
+      const name = parts[parts.length - 1] || '';
+      return '/api/mochi/media/' + encodeURIComponent(name);
+    }
+
+    function mcRenderThumbs() {
+      const grid = document.getElementById('mc_thumbGrid');
+      if (!grid) return;
+      if (!mcCurrentImages.length) {
+        grid.innerHTML = '';
+        return;
+      }
+      grid.innerHTML = mcCurrentImages.map((imgPath, idx) => {
+        const preview = mcPathToPreviewUrl(imgPath);
+        const safeTitle = escapeHtml(imgPath);
+        return '<div class="mochi-thumb-item" title="' + safeTitle + '">' +
+          '<img src="' + preview + '" alt="Ảnh ' + (idx + 1) + '" />' +
+          '<button type="button" class="mochi-thumb-remove" onclick="mcRemoveImage(' + idx + ')" title="Xóa ảnh">×</button>' +
+          '</div>';
+      }).join('');
+    }
+
+    function mcRemoveImage(idx) {
+      mcCurrentImages.splice(idx, 1);
+      mcRenderThumbs();
+    }
+
+    function mcReadFileAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Không đọc được file ' + file.name));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function mcHandleFilesSelected(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith('image/'));
+      if (!files.length) return;
+      const hint = document.getElementById('mc_uploadHint');
+      const mediaDir = document.getElementById('mc_mediaDir').value.trim();
+      let added = 0;
+      let deduped = 0;
+
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        if (hint) hint.textContent = 'Đang tải ảnh ' + (i + 1) + '/' + files.length + ': ' + f.name + '...';
+        try {
+          const dataBase64 = await mcReadFileAsDataUrl(f);
+          const res = await fetch('/api/mochi/upload-media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileName: f.name, dataBase64, mediaDir })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Upload ảnh lỗi');
+          if (!mcCurrentImages.includes(data.mediaPath)) {
+            mcCurrentImages.push(data.mediaPath);
+          }
+          added++;
+          if (data.deduplicated) deduped++;
+          mcRenderThumbs();
+        } catch (err) {
+          mcSetNotice('mc_formNotice', 'Lỗi tải ảnh ' + f.name + ': ' + err.message, true);
+        }
+      }
+
+      document.getElementById('mc_imageInput').value = '';
+      if (hint) {
+        hint.textContent = 'Đã nạp ' + added + ' ảnh' + (deduped ? ' (' + deduped + ' ảnh trùng SHA-256 đã tái sử dụng)' : '') + '. Tổng đang chọn: ' + mcCurrentImages.length + ' ảnh.';
+      }
+      loadMochiState();
+    }
+
+    function mcSetupDropzone() {
+      const dz = document.getElementById('mc_dropzone');
+      if (!dz || dz.dataset.bound === '1') return;
+      dz.dataset.bound = '1';
+      dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+      dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dz.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files) {
+          mcHandleFilesSelected(e.dataTransfer.files);
+        }
+      });
+    }
+
+    const mcSelectedTablePostIds = new Set();
+    const mcQueueImagesMap = {};
+    const mcQueueDirtySet = new Set();
+    const mcQueueManualCaptionSet = new Set();
+    let mcQueueLastSig = '';
+
+    function mcToggleManualForm(forceOpen) {
+      const el = document.getElementById('mc_manualFormCard');
+      if (!el) return;
+      const shouldShow = typeof forceOpen === 'boolean' ? forceOpen : (el.style.display === 'none' || !el.style.display);
+      el.style.display = shouldShow ? 'block' : 'none';
+      if (shouldShow && !document.getElementById('mc_editingPostId').value) {
+        const codeEl = document.getElementById('mc_postCode');
+        if (codeEl && !codeEl.value) codeEl.value = mcComputeNextPostCode();
+      }
+    }
+
+    function mcIsoToDatetimeLocalVN(isoStr) {
+      if (!isoStr) return '';
+      const ms = new Date(isoStr).getTime();
+      if (!Number.isFinite(ms)) return '';
+      const vn = new Date(ms + 7 * 60 * 60 * 1000);
+      const yyyy = vn.getUTCFullYear();
+      const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(vn.getUTCDate()).padStart(2, '0');
+      const hh = String(vn.getUTCHours()).padStart(2, '0');
+      const mi = String(vn.getUTCMinutes()).padStart(2, '0');
+      return yyyy + '-' + mm + '-' + dd + 'T' + hh + ':' + mi;
+    }
+
+    function mcDatetimeLocalVNToIso(localStr) {
+      const s = String(localStr || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return null;
+      return s + ':00+07:00';
+    }
+
+    function mcUpdatePushBtnLabel() {
+      const btn = document.getElementById('mc_btnPushToQueue');
+      if (!btn) return;
+      const n = mcSelectedTablePostIds.size;
+      btn.textContent = n > 0 ? ('⬆️ Đẩy lên hàng chờ đăng bài (' + n + ')') : '⬆️ Đẩy lên hàng chờ đăng bài';
+    }
+
+    function mcToggleSelectRow(postId, checked) {
+      if (checked) mcSelectedTablePostIds.add(postId);
+      else mcSelectedTablePostIds.delete(postId);
+      mcUpdatePushBtnLabel();
+    }
+
+    function mcToggleSelectAllTable(checked) {
+      const boxes = document.querySelectorAll('#mc_postsBody input.mc-row-cb:not(:disabled)');
+      boxes.forEach((cb) => {
+        cb.checked = checked;
+        const id = cb.getAttribute('data-post-id');
+        if (id) {
+          if (checked) mcSelectedTablePostIds.add(id);
+          else mcSelectedTablePostIds.delete(id);
+        }
+      });
+      mcUpdatePushBtnLabel();
+    }
+
+    async function mcSaveScheduleConfig() {
+      const scheduleDefaultTime = (document.getElementById('mc_schedDefaultTime').value || '09:00').trim();
+      const windowEndTime = ((document.getElementById('mc_schedWindowEndTime') || {}).value || '21:00').trim();
+      const scheduleMaxPerDay = Math.max(1, Math.min(10, Number(document.getElementById('mc_schedMaxPerDay').value) || 1));
+      const scheduleIntervalMinutes = Math.max(15, Math.min(720, Number(document.getElementById('mc_schedIntervalMinutes').value) || 180));
+      if (windowEndTime <= scheduleDefaultTime) {
+        mcRenderScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi: Giờ kết thúc (' + windowEndTime + ') phải lớn hơn giờ bắt đầu (' + scheduleDefaultTime + ').' });
+        return;
+      }
+      mcRenderScheduleStatus({ running: false, message: 'Đang lưu cấu hình lịch bền vững...' });
+      try {
+        const res = await fetch('/api/mochi/schedule-config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scheduleDefaultTime, windowEndTime, scheduleMaxPerDay, scheduleIntervalMinutes })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Lưu cấu hình lịch thất bại');
+        mcRenderScheduleStatus({
+          running: false,
+          succeededCount: 1,
+          finishedAt: new Date().toISOString(),
+          message: 'Đã lưu bền vững cấu hình lịch: ' + scheduleDefaultTime + ' → ' + windowEndTime + ' · tối đa ' + scheduleMaxPerDay + ' bài/ngày · giãn cách ' + scheduleIntervalMinutes + ' phút.'
+        });
+      } catch (err) {
+        mcRenderScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi lưu cấu hình lịch: ' + err.message });
+      }
+    }
+
+    async function mcPushSelectedToQueue() {
+      const ids = Array.from(mcSelectedTablePostIds);
+      if (!ids.length) {
+        mcSetNotice('mc_tableNotice', 'Vui lòng tích chọn ít nhất 1 bài ở bảng dưới để đẩy lên hàng chờ.', true);
+        return;
+      }
+      const btn = document.getElementById('mc_btnPushToQueue');
+      if (btn) btn.disabled = true;
+      mcSetNotice('mc_tableNotice', 'Đang đẩy ' + ids.length + ' bài lên hàng chờ & tự động lên lịch chống trùng giờ...', false);
+      try {
+        const res = await fetch('/api/mochi/queue/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postIds: ids })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Đẩy bài lên hàng chờ thất bại');
+        ids.forEach((id) => mcSelectedTablePostIds.delete(id));
+        const selectAll = document.getElementById('mc_selectAllDrafts');
+        if (selectAll) selectAll.checked = false;
+        mcUpdatePushBtnLabel();
+        const preview = (data.pushedItems || []).slice(0, 4).map((it) => it.postCode + ' (' + mcFormatDateTimeVN(it.scheduledAt) + ')').join(', ');
+        mcSetNotice('mc_tableNotice', 'Đã đẩy ' + (data.pushedCount || 0) + ' bài lên Hàng chờ đăng bài: ' + preview + ((data.pushedCount || 0) > 4 ? '...' : ''), false);
+        mcRenderQueueCards(data.posts || [], true);
+        mcRenderPostsTable(data.posts || []);
+        loadMochiState(false);
+        const qEl = document.getElementById('mc_queueCardsContainer');
+        if (qEl) qEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (err) {
+        mcSetNotice('mc_tableNotice', 'Lỗi đẩy lên hàng chờ: ' + err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function mcPushSingleToQueue(postId) {
+      const id = String(postId || '').trim();
+      if (!id) return;
+      mcSetNotice('mc_tableNotice', 'Đang đẩy bài lên hàng chờ & tự động lên lịch...', false);
+      try {
+        const res = await fetch('/api/mochi/queue/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postIds: [id] })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Đẩy bài lên hàng chờ thất bại');
+        mcSelectedTablePostIds.delete(id);
+        mcUpdatePushBtnLabel();
+        const it = (data.pushedItems && data.pushedItems[0]) || null;
+        const info = it ? (it.postCode + ' (' + mcFormatDateTimeVN(it.scheduledAt) + ')') : '';
+        mcSetNotice('mc_tableNotice', 'Đã đẩy 1 bài lên Hàng chờ đăng bài' + (info ? ': ' + info : '.'), false);
+        mcRenderQueueCards(data.posts || [], true);
+        mcRenderPostsTable(data.posts || []);
+        loadMochiState(false);
+      } catch (err) {
+        mcSetNotice('mc_tableNotice', 'Lỗi đẩy lên hàng chờ: ' + err.message, true);
+      }
+    }
+
+    async function mcSaveManualToQueue() {
+      const payload = mcCollectFormPostPayload('DRAFT');
+      if (!payload.images.length) {
+        mcSetNotice('mc_formNotice', 'Vui lòng chọn ít nhất 1 ảnh sản phẩm trước khi đẩy lên hàng chờ.', true);
+        return;
+      }
+      mcSetNotice('mc_formNotice', 'Đang lưu bài & đẩy lên hàng chờ có lịch sẵn...', false);
+      try {
+        const resSave = await fetch('/api/mochi/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const dSave = await resSave.json();
+        if (!resSave.ok) throw new Error(dSave.error || 'Lưu bài thất bại');
+        const resPush = await fetch('/api/mochi/queue/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postIds: [dSave.post.id] })
+        });
+        const dPush = await resPush.json();
+        if (!resPush.ok) throw new Error(dPush.error || 'Đẩy lên hàng chờ thất bại');
+        mcResetPostForm();
+        mcToggleManualForm(false);
+        mcRenderQueueCards(dPush.posts || [], true);
+        mcRenderPostsTable(dPush.posts || []);
+        loadMochiState(false);
+      } catch (err) {
+        mcSetNotice('mc_formNotice', 'Lỗi: ' + err.message, true);
+      }
+    }
+
+    async function mcReturnToDraft(postId) {
+      try {
+        const res = await fetch('/api/mochi/queue/return-draft', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postId })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không trả bài về nháp được');
+        mcQueueDirtySet.delete(postId);
+        mcQueueManualCaptionSet.delete(postId);
+        delete mcQueueImagesMap[postId];
+        mcRenderQueueCards(data.posts || [], true);
+        mcRenderPostsTable(data.posts || []);
+        loadMochiState(false);
+      } catch (err) {
+        mcSetNotice('mcq_notice_' + postId, 'Lỗi: ' + err.message, true);
+      }
+    }
+
+    function mcRenderQueueCardThumbs(postId) {
+      const grid = document.getElementById('mcq_thumbs_' + postId);
+      if (!grid) return;
+      const imgs = Array.isArray(mcQueueImagesMap[postId]) ? mcQueueImagesMap[postId] : [];
+      const itemsHtml = imgs.map((imgPath, idx) => {
+        const previewUrl = mcPathToPreviewUrl(imgPath);
+        return '<div class="mochi-thumb-item">' +
+          '<img src="' + previewUrl + '" alt="Ảnh ' + (idx + 1) + '" loading="lazy" />' +
+          '<button type="button" class="mochi-thumb-remove" title="Xóa ảnh này" onclick="mcQueueRemoveImage(\'' + escapeHtml(postId) + '\',' + idx + ')">×</button>' +
+          '</div>';
+      }).join('');
+      const addTile = '<label style="display:flex;flex-direction:column;align-items:center;justify-content:center;border:2px dashed #cbd5e1;border-radius:8px;aspect-ratio:1/1;cursor:pointer;background:#f8fafc;color:var(--muted);font-size:12px;font-weight:600;margin:0;">' +
+        '<span style="font-size:20px;line-height:1;">+</span><span>Thêm ảnh</span>' +
+        '<input type="file" accept="image/*" multiple style="display:none;" onchange="mcQueueAddImages(\'' + escapeHtml(postId) + '\', this.files); this.value=\'\';" />' +
+        '</label>';
+      grid.innerHTML = itemsHtml + addTile;
+    }
+
+    function mcQueueRemoveImage(postId, idx) {
+      const imgs = mcQueueImagesMap[postId];
+      if (!Array.isArray(imgs)) return;
+      imgs.splice(idx, 1);
+      mcQueueDirtySet.add(postId);
+      mcRenderQueueCardThumbs(postId);
+    }
+
+    async function mcQueueAddImages(postId, fileList) {
+      const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith('image/'));
+      if (!files.length) return;
+      mcSetNotice('mcq_notice_' + postId, 'Đang tải lên ' + files.length + ' ảnh (chống trùng SHA-256)...', false);
+      try {
+        if (!Array.isArray(mcQueueImagesMap[postId])) mcQueueImagesMap[postId] = [];
+        for (const file of files) {
+          const dataBase64 = await mcReadFileAsDataUrl(file);
+          const res = await fetch('/api/mochi/upload-media', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileName: file.name, dataBase64 })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Tải ảnh thất bại');
+          if (!mcQueueImagesMap[postId].includes(data.mediaPath)) {
+            mcQueueImagesMap[postId].push(data.mediaPath);
+          }
+        }
+        mcQueueDirtySet.add(postId);
+        mcRenderQueueCardThumbs(postId);
+        mcSetNotice('mcq_notice_' + postId, 'Đã thêm ' + files.length + ' ảnh. Nhớ bấm "Lưu thay đổi" để lưu vào bài.', false);
+      } catch (err) {
+        mcSetNotice('mcq_notice_' + postId, 'Lỗi tải ảnh: ' + err.message, true);
+      }
+    }
+
+    function mcFormatCostFormulaDetail(ndtRaw, qtyRaw, isFullSet, baseNdt, shipNdt) {
+      const cost = mcCalculateCost(ndtRaw, qtyRaw);
+      const ndtVal = cost.price1688Ndt;
+      if (!(ndtVal > 0)) return 'Nhập giá 1688 (NDT) để tính tự động';
+      const tienHangVnd = cost.baseVnd;
+      const tagGia = (isFullSet ? 'Fullset ' : '') + mcFormatHashPrice(cost.costVnd);
+      const hasShipSplit = baseNdt !== null && baseNdt !== undefined && shipNdt !== null && shipNdt !== undefined && Number(shipNdt) > 0 && Math.abs((Number(baseNdt) + Number(shipNdt)) - ndtVal) < 0.02;
+      const ndtPart = hasShipSplit ? ('(' + Number(baseNdt) + ' + ' + Number(shipNdt) + ' ship = ' + ndtVal + ') NDT') : (ndtVal + ' NDT');
+      return '(' + ndtPart + ' × 4.000 = ' + mcFormatVnd(tienHangVnd) + ') + Ship VN ' + mcFormatVnd(cost.shipVnVnd) + ' + 50.000đ = ' + mcFormatVnd(cost.costVnd) + ' → ' + tagGia;
+    }
+
+    function mcFormatSplitCostFormulaDetail(splitPricing) {
+      if (!splitPricing || !splitPricing.enabled || !Array.isArray(splitPricing.items) || splitPricing.items.length < 2) {
+        return '';
+      }
+      const parts = splitPricing.items.map((it) => {
+        const ndtPart = (it.shipNdt && Number(it.shipNdt) > 0)
+          ? ('(' + Number(it.baseNdt) + ' + ' + Number(it.shipNdt) + ' ship = ' + Number(it.totalNdt) + ' NDT)')
+          : (Number(it.totalNdt) + ' NDT');
+        return it.label + ': ' + ndtPart + ' → #' + it.priceK + 'k';
+      });
+      const sumExpr = splitPricing.items.map((it) => it.priceK + 'k').join(' + ');
+      const discK = Math.round((Number(splitPricing.fullsetDiscountVnd) || 10000) / 1000);
+      parts.push('Fullset: ' + sumExpr + ' - ' + discK + 'k = #' + splitPricing.fullsetPriceK + 'k');
+      return parts.join(' | ');
+    }
+
+    function mcQueueSyncCard(postId, forceCaption) {
+      mcQueueDirtySet.add(postId);
+      const ndtEl = document.getElementById('mcq_price_' + postId);
+      const qtyEl = document.getElementById('mcq_qty_' + postId);
+      const fsEl = document.getElementById('mcq_fs_' + postId);
+      const sizeEl = document.getElementById('mcq_size_' + postId);
+      const codeEl = document.getElementById('mcq_code_' + postId);
+      const aiEl = document.getElementById('mcq_ai_' + postId);
+      const capEl = document.getElementById('mcq_cap_' + postId);
+      const formulaEl = document.getElementById('mcq_formula_' + postId);
+      const costEl = document.getElementById('mcq_cost_' + postId);
+      if (!ndtEl || !qtyEl) return;
+
+      const postObj = ((mcStateCache && mcStateCache.posts) || []).find((x) => x.id === postId) || {};
+      const splitActive = Boolean(
+        postObj.splitPricing &&
+        postObj.splitPricing.enabled &&
+        Array.isArray(postObj.splitPricing.items) &&
+        postObj.splitPricing.items.length >= 2 &&
+        Math.abs((Number(ndtEl.value) || 0) - (Number(postObj.price1688Ndt) || 0)) < 0.01
+      );
+
+      const cost = mcCalculateCost(ndtEl.value, qtyEl.value);
+      const isFullSet = Boolean(fsEl && fsEl.checked);
+      if (costEl) {
+        costEl.textContent = splitActive
+          ? ('Fullset ' + postObj.splitPricing.fullsetPriceK + 'k')
+          : mcFormatVnd(cost.costVnd);
+      }
+      if (formulaEl) {
+        formulaEl.textContent = splitActive
+          ? mcFormatSplitCostFormulaDetail(postObj.splitPricing)
+          : mcFormatCostFormulaDetail(ndtEl.value, qtyEl.value, isFullSet, postObj.basePrice1688Ndt, postObj.ship1688Ndt);
+      }
+      if (!capEl) return;
+      if (forceCaption || !mcQueueManualCaptionSet.has(postId)) {
+        capEl.value = mcBuildCaptionText(
+          codeEl ? codeEl.value : '',
+          aiEl ? aiEl.value : '',
+          sizeEl ? sizeEl.value : '',
+          splitActive ? postObj.splitPricing.fullsetCostVnd : cost.costVnd,
+          isFullSet,
+          splitActive ? postObj.splitPricing : null
+        );
+        if (forceCaption) mcQueueManualCaptionSet.delete(postId);
+      } else if (!splitActive) {
+        const lines = String(capEl.value || '').split(/\r?\n/);
+        const priceStr = (isFullSet ? 'Fullset ' : '') + mcFormatHashPrice(cost.costVnd);
+        const priceLineIdx = lines.findIndex((l) => /^(?:Fullset\s+)?#\d+k\b/i.test(l.trim()));
+        if (priceLineIdx >= 0) {
+          lines[priceLineIdx] = lines[priceLineIdx].replace(/^(?:Fullset\s+)?#\d+k/i, priceStr);
+          capEl.value = lines.join('\n');
+        }
+      }
+    }
+
+    async function mcQueueGenerateAiContent(postId) {
+      const btn = document.getElementById('mcq_btnAi_' + postId);
+      if (btn) btn.disabled = true;
+      mcSetNotice('mcq_notice_' + postId, 'Đang gọi Gemini AI viết lại 1 dòng content...', false);
+      try {
+        const imgs = Array.isArray(mcQueueImagesMap[postId]) ? mcQueueImagesMap[postId] : [];
+        const payload = {
+          postCode: (document.getElementById('mcq_code_' + postId) || {}).value || '',
+          title: (document.getElementById('mcq_title_' + postId) || {}).value || '',
+          price1688Ndt: Number((document.getElementById('mcq_price_' + postId) || {}).value) || 0,
+          quantity: Number((document.getElementById('mcq_qty_' + postId) || {}).value) || 1,
+          sizeText: (document.getElementById('mcq_size_' + postId) || {}).value || '',
+          imagePath: imgs[0] || ''
+        };
+        const res = await fetch('/api/mochi/ai-content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gọi AI thất bại');
+        const aiEl = document.getElementById('mcq_ai_' + postId);
+        if (aiEl) aiEl.value = data.aiContent || '';
+        if (typeof data.isFullSet === 'boolean' && document.getElementById('mcq_fs_' + postId)) {
+          document.getElementById('mcq_fs_' + postId).checked = data.isFullSet;
+        }
+        mcQueueSyncCard(postId, true);
+        mcSetNotice('mcq_notice_' + postId, 'Đã viết lại content bằng ' + (data.modelUsed || 'Gemini') + '. Bấm "Lưu thay đổi" để lưu.', false);
+      } catch (err) {
+        mcSetNotice('mcq_notice_' + postId, 'Lỗi AI: ' + err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function mcQueueSaveCard(postId) {
+      const imgs = Array.isArray(mcQueueImagesMap[postId]) ? mcQueueImagesMap[postId].slice() : [];
+      if (!imgs.length) {
+        mcSetNotice('mcq_notice_' + postId, 'Bài đăng cần ít nhất 1 ảnh.', true);
+        return;
+      }
+      const schedLocal = (document.getElementById('mcq_sched_' + postId) || {}).value || '';
+      const scheduledAt = mcDatetimeLocalVNToIso(schedLocal);
+      const payload = {
+        id: postId,
+        status: 'PENDING',
+        postCode: ((document.getElementById('mcq_code_' + postId) || {}).value || '').trim(),
+        title: ((document.getElementById('mcq_title_' + postId) || {}).value || '').trim(),
+        sizeText: ((document.getElementById('mcq_size_' + postId) || {}).value || '').trim(),
+        price1688Ndt: Number((document.getElementById('mcq_price_' + postId) || {}).value) || 0,
+        quantity: Number((document.getElementById('mcq_qty_' + postId) || {}).value) || 1,
+        isFullSet: Boolean((document.getElementById('mcq_fs_' + postId) || {}).checked),
+        aiContent: ((document.getElementById('mcq_ai_' + postId) || {}).value || '').trim(),
+        finalCaption: ((document.getElementById('mcq_cap_' + postId) || {}).value || '').trim(),
+        images: imgs,
+        scheduledAt
+      };
+      mcSetNotice('mcq_notice_' + postId, 'Đang lưu thay đổi...', false);
+      try {
+        const res = await fetch('/api/mochi/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Lưu thay đổi thất bại');
+        mcQueueDirtySet.delete(postId);
+        mcRenderQueueCards(data.posts || [], true);
+        mcRenderPostsTable(data.posts || []);
+        mcSetNotice('mcq_notice_' + postId, '✅ Đã lưu thay đổi thành công.', false);
+      } catch (err) {
+        mcSetNotice('mcq_notice_' + postId, 'Lỗi lưu: ' + err.message, true);
+      }
+    }
+
+    function mcRenderQueueCards(posts, forceRender) {
+      const container = document.getElementById('mc_queueCardsContainer');
+      const countBadge = document.getElementById('mc_queueCountBadge');
+      if (!container) return;
+
+      const queuePosts = (Array.isArray(posts) ? posts : [])
+        .filter((p) => p && p.status === 'PENDING')
+        .slice()
+        .sort((a, b) => {
+          const ta = a.scheduledAt ? new Date(a.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER;
+          const tb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : Number.MAX_SAFE_INTEGER;
+          return ta - tb;
+        });
+
+      if (countBadge) countBadge.textContent = queuePosts.length + ' bài đang chờ';
+
+      const sig = queuePosts.map((p) => p.id + '|' + (p.scheduledAt || '') + '|' + (p.postCode || '') + '|' + (p.costVnd || 0) + '|' + ((p.images || []).length) + '|' + (p.splitPricing && p.splitPricing.enabled ? p.splitPricing.priceLine : '')).join(';;');
+      const isEditingInside = container.contains(document.activeElement);
+      if (!forceRender && (sig === mcQueueLastSig || isEditingInside || mcQueueDirtySet.size > 0)) {
+        return;
+      }
+      mcQueueLastSig = sig;
+
+      if (!queuePosts.length) {
+        container.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;border:1px dashed var(--border);border-radius:10px;background:#f8fafc;">Chưa có bài nào trong hàng chờ đăng bài. Hãy tích chọn bài từ bảng bài AI quét được bên dưới rồi bấm <strong>"⬆️ Đẩy lên hàng chờ đăng bài"</strong>.</div>';
+        return;
+      }
+
+      container.innerHTML = queuePosts.map((p, idx) => {
+        mcQueueImagesMap[p.id] = Array.isArray(p.images) ? p.images.slice() : [];
+        mcQueueManualCaptionSet.add(p.id);
+        const hasSplit = Boolean(p.splitPricing && p.splitPricing.enabled && Array.isArray(p.splitPricing.items) && p.splitPricing.items.length >= 2);
+        const cost = mcCalculateCost(p.price1688Ndt, p.quantity);
+        const formulaText = hasSplit
+          ? mcFormatSplitCostFormulaDetail(p.splitPricing)
+          : mcFormatCostFormulaDetail(p.price1688Ndt, p.quantity, Boolean(p.isFullSet), p.basePrice1688Ndt, p.ship1688Ndt);
+        const costDisplayText = hasSplit
+          ? ('Fullset ' + p.splitPricing.fullsetPriceK + 'k')
+          : mcFormatVnd(cost.costVnd);
+        const schedLabel = p.scheduledAt ? ('📅 ' + mcFormatDateTimeVN(p.scheduledAt)) : '📅 Chưa có lịch';
+        const schedInputVal = mcIsoToDatetimeLocalVN(p.scheduledAt);
+        const sourceLink = p.sourceUrl ? '<a href="' + escapeHtml(p.sourceUrl) + '" target="_blank" rel="noopener noreferrer" style="font-size:12px;color:#3730a3;font-weight:600;">🔗 Link 1688</a>' : '';
+        const priceMeta = hasSplit
+          ? '<span style="font-size:11.5px;color:#475569;">(' + escapeHtml(p.splitPricing.items.map((it) => it.label + ' ' + Number(it.totalNdt)).join(' + ')) + ' NDT)</span>'
+          : ((p.basePrice1688Ndt !== null && p.basePrice1688Ndt !== undefined && p.ship1688Ndt !== null && p.ship1688Ndt !== undefined)
+            ? '<span style="font-size:11.5px;color:#475569;">(' + Number(p.basePrice1688Ndt).toFixed(2) + ' + ' + Number(p.ship1688Ndt).toFixed(2) + ' ship)</span>'
+            : '');
+        const extraNotes = [
+          p.shippingCheckNote ? '<div style="font-size:11.5px;color:var(--warn);margin-top:4px;">🚚 ' + escapeHtml(p.shippingCheckNote) + '</div>' : '',
+          p.skippedBaitVariants ? '<div style="font-size:11.5px;color:#0369a1;margin-top:3px;">🛡️ ' + escapeHtml(p.skippedBaitVariants) + '</div>' : '',
+          p.priceNote ? '<div style="font-size:11.5px;color:#475569;margin-top:3px;">🏷️ ' + escapeHtml(p.priceNote) + '</div>' : '',
+          p.sizeNote ? '<div style="font-size:11.5px;color:var(--warn);margin-top:3px;">⚠️ ' + escapeHtml(p.sizeNote) + '</div>' : ''
+        ].join('');
+
+        return '<div class="mochi-queue-card" data-queue-id="' + escapeHtml(p.id) + '">' +
+          '<div class="mochi-queue-card-header">' +
+            '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+              '<span class="mochi-queue-num-badge">BÀI SỐ ' + (idx + 1) + '</span>' +
+              '<strong style="color:#1e1b4b;font-size:14px;">' + escapeHtml(p.postCode || '') + '</strong>' +
+              '<span class="mochi-queue-sched-pill">' + escapeHtml(schedLabel) + '</span>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+              sourceLink +
+              '<span class="mochi-status-pill mochi-st-PENDING">HÀNG CHỜ</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="mochi-queue-card-body">' +
+            '<div style="margin-bottom:12px;">' +
+              '<label style="font-size:12.5px;">Ảnh sản phẩm (' + (p.images ? p.images.length : 0) + ' ảnh — bấm × để xóa bớt hoặc + để thêm)</label>' +
+              '<div id="mcq_thumbs_' + escapeHtml(p.id) + '" class="mochi-thumb-grid"></div>' +
+            '</div>' +
+            '<div class="grid-2">' +
+              '<div><label>Tên / ghi chú ngắn sản phẩm</label><input type="text" id="mcq_title_' + escapeHtml(p.id) + '" value="' + escapeHtml(p.title || '') + '" oninput="mcQueueDirtySet.add(\'' + escapeHtml(p.id) + '\')" /></div>' +
+              '<div><label>Size sản phẩm</label><input type="text" id="mcq_size_' + escapeHtml(p.id) + '" value="' + escapeHtml(p.sizeText || '') + '" oninput="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', false)" /></div>' +
+            '</div>' +
+            '<div class="grid-2" style="margin-top:10px;">' +
+              '<div><label>Giá 1688 (NDT) ' + priceMeta + '</label><input type="number" min="0" step="0.01" id="mcq_price_' + escapeHtml(p.id) + '" value="' + escapeHtml(String(p.price1688Ndt || '')) + '" oninput="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', false)" /></div>' +
+              '<div>' +
+                '<label>Số lượng sản phẩm trong đơn</label>' +
+                '<select id="mcq_qty_' + escapeHtml(p.id) + '" onchange="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', false)">' +
+                  '<option value="1"' + (p.quantity >= 2 ? '' : ' selected') + '>1 sản phẩm (ship VN: 15.000đ)</option>' +
+                  '<option value="2"' + (p.quantity >= 2 ? ' selected' : '') + '>Từ 2 sản phẩm trở lên (ship VN: 30.000đ)</option>' +
+                '</select>' +
+                '<label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer;font-size:13px;font-weight:600;">' +
+                  '<input type="checkbox" id="mcq_fs_' + escapeHtml(p.id) + '" style="width:auto;"' + (p.isFullSet ? ' checked' : '') + ' onchange="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', false)" />' +
+                  '<span>Bán cả set (Fullset)</span>' +
+                '</label>' +
+              '</div>' +
+            '</div>' +
+            '<div class="mochi-cost-box" style="margin-top:10px;">' +
+              '<div><div style="font-size:12px;font-weight:600;color:#065f46;">GIÁ COST TỰ ĐỘNG</div><div id="mcq_formula_' + escapeHtml(p.id) + '" class="mochi-cost-formula">' + escapeHtml(formulaText) + '</div></div>' +
+              '<div id="mcq_cost_' + escapeHtml(p.id) + '" class="mochi-cost-value">' + escapeHtml(costDisplayText) + '</div>' +
+            '</div>' +
+            extraNotes +
+            '<div class="mochi-queue-sched-box">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">' +
+                '<div><div style="font-size:12px;font-weight:700;color:#5b21b6;">📅 LÊN LỊCH SẴN (GIỜ VIỆT NAM +07:00)</div><div style="font-size:11.5px;color:#6d28d9;">Đã tự động xếp lịch chống trùng giờ — bạn có thể chỉnh tay nếu muốn rồi bấm Lưu thay đổi.</div></div>' +
+                '<input type="datetime-local" id="mcq_sched_' + escapeHtml(p.id) + '" value="' + escapeHtml(schedInputVal) + '" style="width:220px;background:#fff;" onchange="mcQueueDirtySet.add(\'' + escapeHtml(p.id) + '\')" />' +
+              '</div>' +
+            '</div>' +
+            '<div class="grid-2" style="margin-top:10px;">' +
+              '<div><label>Dòng 1 — Mã bài</label><input type="text" id="mcq_code_' + escapeHtml(p.id) + '" value="' + escapeHtml(p.postCode || '') + '" oninput="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', false)" /></div>' +
+              '<div>' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+                  '<label style="margin:0;">Dòng 2 — Content ngắn do AI viết</label>' +
+                  '<button type="button" id="mcq_btnAi_' + escapeHtml(p.id) + '" class="outline" style="padding:3px 9px;font-size:11.5px;" onclick="mcQueueGenerateAiContent(\'' + escapeHtml(p.id) + '\')">✨ AI viết lại</button>' +
+                '</div>' +
+                '<input type="text" id="mcq_ai_' + escapeHtml(p.id) + '" value="' + escapeHtml(p.aiContent || '') + '" oninput="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', false)" />' +
+              '</div>' +
+            '</div>' +
+            '<div style="margin-top:10px;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+                '<label style="margin:0;">Xem trước &amp; chỉnh sửa bài đăng hoàn chỉnh (khung 4 dòng chuẩn)</label>' +
+                '<button type="button" class="outline" style="padding:3px 9px;font-size:11.5px;" onclick="mcQueueSyncCard(\'' + escapeHtml(p.id) + '\', true)">↻ Ghép lại theo khung chuẩn</button>' +
+              '</div>' +
+              '<textarea id="mcq_cap_' + escapeHtml(p.id) + '" rows="4" oninput="mcQueueDirtySet.add(\'' + escapeHtml(p.id) + '\'); mcQueueManualCaptionSet.add(\'' + escapeHtml(p.id) + '\')">' + escapeHtml(p.finalCaption || '') + '</textarea>' +
+            '</div>' +
+            '<div class="mochi-actions-row" style="margin-top:12px;">' +
+              '<button type="button" class="primary" onclick="mcQueueSaveCard(\'' + escapeHtml(p.id) + '\')">💾 Lưu thay đổi</button>' +
+              '<button type="button" class="outline" onclick="mcPostById(\'' + escapeHtml(p.id) + '\')">🚀 Đăng ngay</button>' +
+              '<button type="button" class="outline" onclick="mcReturnToDraft(\'' + escapeHtml(p.id) + '\')">↩️ Bỏ khỏi hàng chờ</button>' +
+              '<button type="button" class="danger" onclick="mcDeletePost(\'' + escapeHtml(p.id) + '\')">🗑️ Xóa</button>' +
+            '</div>' +
+            '<div id="mcq_notice_' + escapeHtml(p.id) + '" style="font-size:12.5px;margin-top:6px;"></div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      queuePosts.forEach((p) => mcRenderQueueCardThumbs(p.id));
+    }
+
+    function mcRenderPostsTable(posts) {
+      const tbody = document.getElementById('mc_postsBody');
+      if (!tbody) return;
+      const tablePosts = (Array.isArray(posts) ? posts : []).filter((p) => p && p.status !== 'PENDING');
+      const validSelectableIds = new Set(tablePosts.filter((p) => p.status === 'DRAFT' || p.status === 'FAILED').map((p) => p.id));
+      Array.from(mcSelectedTablePostIds).forEach((id) => { if (!validSelectableIds.has(id)) mcSelectedTablePostIds.delete(id); });
+      mcUpdatePushBtnLabel();
+
+      if (!tablePosts.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">Chưa có bài AI quét được hoặc lịch sử nào.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = tablePosts.map((p) => {
+        const canSelect = p.status === 'DRAFT' || p.status === 'FAILED';
+        const isChecked = canSelect && mcSelectedTablePostIds.has(p.id);
+        const cbHtml = '<input type="checkbox" class="mc-row-cb" data-post-id="' + escapeHtml(p.id) + '" style="width:auto;cursor:' + (canSelect ? 'pointer' : 'not-allowed') + ';"' +
+          (isChecked ? ' checked' : '') + (canSelect ? '' : ' disabled title="Bài đã lên lịch hoặc đã đăng"') +
+          ' onchange="mcToggleSelectRow(\'' + escapeHtml(p.id) + '\', this.checked)" />';
+
+        const firstImg = (p.images && p.images[0]) ? mcPathToPreviewUrl(p.images[0]) : '';
+        const imgCount = Array.isArray(p.images) ? p.images.length : 0;
+        const thumbHtml = firstImg
+          ? '<div style="position:relative;width:64px;height:64px;border-radius:6px;overflow:hidden;border:1px solid var(--border);">' +
+            '<img src="' + firstImg + '" style="width:100%;height:100%;object-fit:cover;" />' +
+            '<span style="position:absolute;bottom:2px;right:2px;background:rgba(0,0,0,0.7);color:#fff;font-size:10px;padding:1px 4px;border-radius:4px;">' + imgCount + ' ảnh</span>' +
+            '</div>'
+          : '<span style="font-size:12px;color:var(--muted);">0 ảnh</span>';
+
+        const captionShort = escapeHtml(String(p.finalCaption || '').slice(0, 180)).replace(/\n/g, '<br/>');
+        const codeBadge = p.postCode ? '<span style="display:inline-block;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:6px;">' + escapeHtml(p.postCode) + '</span>' : '';
+        const titleLine = (p.postCode || p.title) ? '<div style="font-weight:700;margin-bottom:3px;">' + codeBadge + escapeHtml(p.title || '') + '</div>' : '';
+        const sourceLinkHtml = p.sourceUrl ? ' · <a href="' + escapeHtml(p.sourceUrl) + '" target="_blank" rel="noopener noreferrer" style="color:var(--primary);">Link 1688</a>' : '';
+        const aiScoreHtml = (p.aiScore !== null && p.aiScore !== undefined) ? ' · AI: ' + escapeHtml(String(p.aiScore)) + '/100' : '';
+        const sizeNoteHtml = p.sizeNote ? '<div style="font-size:11px;color:var(--warn);margin-top:3px;">⚠️ ' + escapeHtml(p.sizeNote) + '</div>' : '';
+        const shipNoteHtml = p.shippingCheckNote ? '<div style="font-size:11px;color:var(--warn);margin-top:3px;">🚚 ' + escapeHtml(p.shippingCheckNote) + '</div>' : '';
+        const baitNoteHtml = p.skippedBaitVariants ? '<div style="font-size:11px;color:#0369a1;margin-top:2px;">🛡️ ' + escapeHtml(p.skippedBaitVariants) + '</div>' : '';
+        const priceNoteHtml = p.priceNote ? '<div style="font-size:11px;color:#475569;margin-top:2px;">🏷️ ' + escapeHtml(p.priceNote) + '</div>' : '';
+        const aiReasonHtml = p.aiReason ? '<div style="font-size:11px;color:#475569;margin-top:2px;">🤖 ' + escapeHtml(p.aiReason) + '</div>' : '';
+        const price1688Display = (p.basePrice1688Ndt !== null && p.basePrice1688Ndt !== undefined && p.ship1688Ndt !== null && p.ship1688Ndt !== undefined)
+          ? (Number(p.basePrice1688Ndt).toFixed(2) + ' + ' + Number(p.ship1688Ndt).toFixed(2) + ' ship = ' + Number(p.price1688Ndt).toFixed(2) + ' NDT')
+          : (p.price1688Ndt + ' NDT');
+        const metaLine = '<div style="font-size:11px;color:var(--muted);margin-top:4px;">1688: ' + price1688Display + ' · SL: ' + (p.quantity >= 2 ? '>=2 sp' : '1 sp') + (p.sizeText ? ' · Size: ' + escapeHtml(p.sizeText) : '') + aiScoreHtml + sourceLinkHtml + '</div>' + aiReasonHtml + sizeNoteHtml + shipNoteHtml + baitNoteHtml + priceNoteHtml;
+        const errHtml = p.errorMessage ? '<div style="font-size:11px;color:var(--danger);margin-top:4px;">' + escapeHtml(p.errorMessage) + '</div>' : '';
+        const postedHtml = p.postedAt ? '<div style="font-size:11px;color:var(--success);margin-top:3px;">Đã đăng: ' + escapeHtml(new Date(p.postedAt).toLocaleString('vi-VN')) + '</div>' : '';
+
+        const schedHtml = p.scheduledAt
+          ? '<div style="font-weight:700;color:#4338ca;font-size:12.5px;">' + escapeHtml(mcFormatDateTimeVN(p.scheduledAt)) + '</div>' +
+            (p.scheduledCompletedAt ? '<div style="font-size:11px;color:#5b21b6;margin-top:2px;">Đã đặt trên FB</div>' : '<div style="font-size:11px;color:var(--muted);margin-top:2px;">Chờ đặt lịch FB</div>')
+          : '<span style="font-size:12px;color:var(--muted);">—</span>';
+
+        return '<tr>' +
+          '<td style="text-align:center;">' + cbHtml + '</td>' +
+          '<td>' + thumbHtml + '</td>' +
+          '<td>' + titleLine + '<div style="font-size:12px;line-height:1.4;">' + captionShort + '</div>' + metaLine + postedHtml + errHtml + '</td>' +
+          '<td>' + schedHtml + '</td>' +
+          '<td><strong style="color:#047857;font-size:15px;">' + mcFormatVnd(p.costVnd) + '</strong></td>' +
+          '<td><span class="mochi-status-pill mochi-st-' + escapeHtml(p.status) + '">' + escapeHtml(p.status) + '</span></td>' +
+          '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            (canSelect ? '<button type="button" class="primary" style="padding:5px 9px;font-size:12px;" onclick="mcPushSingleToQueue(\'' + escapeHtml(p.id) + '\')">⬆️ Đẩy lên hàng chờ</button>' : '') +
+            '<button type="button" class="outline" style="padding:5px 9px;font-size:12px;" onclick="mcPostById(\'' + escapeHtml(p.id) + '\')">Đăng</button>' +
+            '<button type="button" class="outline" style="padding:5px 9px;font-size:12px;" onclick="mcEditPost(\'' + escapeHtml(p.id) + '\')">Sửa</button>' +
+            '<button type="button" class="danger" style="padding:5px 9px;font-size:12px;" onclick="mcDeletePost(\'' + escapeHtml(p.id) + '\')">Xóa</button>' +
+          '</div></td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    function mcUpdateMediaStatsUi(stats) {
+      const el = document.getElementById('mc_mediaStatsHint');
+      if (!el || !stats) return;
+      const totalMb = (stats.totalBytes / (1024 * 1024)).toFixed(2);
+      const orphanMb = (stats.orphanBytes / (1024 * 1024)).toFixed(2);
+      el.textContent = 'Thư mục hiện có ' + stats.totalFiles + ' ảnh (' + totalMb + ' MB) · Ảnh mồ côi: ' + stats.orphanFiles + ' file (' + orphanMb + ' MB).';
+    }
+
+    async function loadMochiState(forceConfigReload) {
+      mcSetupDropzone();
+      try {
+        const res = await fetch('/api/mochi/state');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không tải được trạng thái Mochi-Auto');
+        mcStateCache = data;
+
+        if (!mcConfigInitialized || forceConfigReload) {
+          const c = data.config || {};
+          document.getElementById('mc_fbGroupUrl').value = c.fbGroupUrl || '';
+          document.getElementById('mc_mediaDir').value = c.mediaDir || 'E:\\My Drive\\WorkSpace\\Mochi';
+          document.getElementById('mc_shopUrls').value = Array.isArray(c.shopUrls) ? c.shopUrls.join('\n') : '';
+          document.getElementById('mc_criteria').value = c.criteria || '';
+          document.getElementById('mc_autoMinimizeBrowser').checked = Boolean(c.autoMinimizeBrowser);
+          if (document.getElementById('mc_schedDefaultTime') && c.scheduleDefaultTime) {
+            document.getElementById('mc_schedDefaultTime').value = c.scheduleDefaultTime;
+          }
+          if (document.getElementById('mc_schedWindowEndTime') && c.windowEndTime) {
+            document.getElementById('mc_schedWindowEndTime').value = c.windowEndTime;
+          }
+          if (document.getElementById('mc_schedMaxPerDay') && c.scheduleMaxPerDay) {
+            document.getElementById('mc_schedMaxPerDay').value = c.scheduleMaxPerDay;
+          }
+          if (document.getElementById('mc_schedIntervalMinutes') && c.scheduleIntervalMinutes) {
+            document.getElementById('mc_schedIntervalMinutes').value = c.scheduleIntervalMinutes;
+          }
+          document.getElementById('mc_geminiApiKey').value = '';
+          mcConfigInitialized = true;
+        }
+
+        const c = data.config || {};
+        const keyHint = document.getElementById('mc_geminiKeyHint');
+        if (keyHint) {
+          if (c.hasOwnGeminiApiKey) {
+            keyHint.textContent = 'Đang dùng Gemini Key riêng của Mochi (' + (c.geminiApiKeyMasked || 'đã lưu') + ').';
+          } else if (c.hasEffectiveGeminiApiKey) {
+            keyHint.textContent = 'Đang tự động dùng fallback Gemini Key sẵn có từ Threads Auto-Comment.';
+          } else {
+            keyHint.textContent = 'Chưa có Gemini API Key. Hãy nhập key để dùng nút AI viết 1 dòng content.';
+          }
+        }
+
+        if (Array.isArray(data.geminiModels)) {
+          window._mcGeminiModels = data.geminiModels;
+        }
+        mcRenderGeminiBadges(window._mcGeminiModels || [], data.scan || {});
+
+        mcUpdateMediaStatsUi(data.mediaStats);
+        mcRenderQueueCards(data.posts || [], Boolean(forceConfigReload));
+        mcRenderPostsTable(data.posts || []);
+        const codeEl = document.getElementById('mc_postCode');
+        if (codeEl && !document.getElementById('mc_editingPostId').value.trim() && !codeEl.value.trim()) {
+          codeEl.value = mcComputeNextPostCode(data.posts || []);
+        }
+
+        const stEl = document.getElementById('mc_workerStatus');
+        const w = data.worker || {};
+        if (stEl) {
+          stEl.style.color = w.running ? 'var(--warn)' : (w.lastError ? 'var(--danger)' : 'var(--success)');
+          stEl.textContent = 'Trạng thái: ' + (w.message || (w.running ? 'Đang đăng bài...' : 'Sẵn sàng'));
+        }
+
+        const scan = data.scan || {};
+        mcRenderScanStatus(scan);
+        const sched = data.schedule || {};
+        mcRenderScheduleStatus(sched);
+
+        const anyRunning = Boolean(w.running || scan.running || sched.running);
+        if (anyRunning && !mcPollTimer) {
+          mcPollTimer = setInterval(() => loadMochiState(false), 2500);
+        } else if (!anyRunning && mcPollTimer) {
+          clearInterval(mcPollTimer);
+          mcPollTimer = null;
+        }
+      } catch (err) {
+        mcSetNotice('mc_configNotice', 'Lỗi tải Mochi-Auto: ' + err.message, true);
+      }
+    }
+
+    async function mcSaveConfig() {
+      mcSetNotice('mc_configNotice', 'Đang lưu cấu hình...', false);
+      try {
+        const payload = {
+          fbGroupUrl: document.getElementById('mc_fbGroupUrl').value.trim(),
+          mediaDir: document.getElementById('mc_mediaDir').value.trim(),
+          shopUrls: document.getElementById('mc_shopUrls').value,
+          criteria: document.getElementById('mc_criteria').value.trim(),
+          autoMinimizeBrowser: document.getElementById('mc_autoMinimizeBrowser').checked
+        };
+        const rawKey = document.getElementById('mc_geminiApiKey').value.trim();
+        if (rawKey) payload.geminiApiKey = rawKey;
+
+        const res = await fetch('/api/mochi/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Lưu cấu hình thất bại');
+        document.getElementById('mc_geminiApiKey').value = '';
+        mcSetNotice('mc_configNotice', 'Đã lưu cấu hình Mochi-Auto thành công!', false);
+        loadMochiState(true);
+      } catch (err) {
+        mcSetNotice('mc_configNotice', 'Lỗi: ' + err.message, true);
+      }
+    }
+
+    async function mcClearOwnGeminiKey() {
+      try {
+        const res = await fetch('/api/mochi/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clearGeminiApiKey: true })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Lỗi xóa key riêng');
+        mcSetNotice('mc_configNotice', 'Đã chuyển sang dùng fallback Gemini Key sẵn có.', false);
+        loadMochiState(true);
+      } catch (err) {
+        mcSetNotice('mc_configNotice', 'Lỗi: ' + err.message, true);
+      }
+    }
+
+    async function mcOpenLogin(target) {
+      const endpoint = target === '1688' ? '/api/mochi/login-1688' : '/api/mochi/login-fb';
+      mcSetNotice('mc_configNotice', 'Đang mở cửa sổ Chrome đăng nhập ' + (target === '1688' ? '1688' : 'Facebook Mochi') + '...', false);
+      try {
+        const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không mở được trình duyệt đăng nhập');
+        mcSetNotice('mc_configNotice', data.message || 'Đã mở cửa sổ đăng nhập.', false);
+      } catch (err) {
+        mcSetNotice('mc_configNotice', 'Lỗi: ' + err.message, true);
+      }
+    }
+
+    async function mcCleanupOrphans() {
+      if (!confirm('Dọn tất cả file ảnh trong thư mục Mochi không còn nằm trong bất kỳ bài đăng nào?')) return;
+      mcSetNotice('mc_configNotice', 'Đang quét và dọn ảnh thừa...', false);
+      try {
+        const res = await fetch('/api/mochi/cleanup-orphans', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Dọn ảnh thừa thất bại');
+        mcSetNotice('mc_configNotice', 'Đã dọn ' + data.deletedCount + ' ảnh mồ côi (giải phóng ' + data.freedMb + ' MB). Giữ nguyên ' + data.referencedCount + ' ảnh đang dùng.', false);
+        mcUpdateMediaStatsUi(data.mediaStats);
+      } catch (err) {
+        mcSetNotice('mc_configNotice', 'Lỗi dọn ảnh thừa: ' + err.message, true);
+      }
+    }
+
+    async function mcGenerateAiContent() {
+      const btn = document.getElementById('mc_btnAiContent');
+      const meta = document.getElementById('mc_aiMeta');
+      btn.disabled = true;
+      btn.textContent = '⏳ AI đang viết...';
+      if (meta) meta.textContent = 'Đang gọi Gemini (ưu tiên gemini-4-helium)...';
+      try {
+        const res = await fetch('/api/mochi/ai-content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            postCode: document.getElementById('mc_postCode').value.trim(),
+            title: document.getElementById('mc_title').value.trim(),
+            sizeText: document.getElementById('mc_sizeText').value.trim(),
+            criteria: document.getElementById('mc_criteria').value.trim(),
+            price1688Ndt: document.getElementById('mc_priceNdt').value,
+            quantity: document.getElementById('mc_quantity').value,
+            imagePath: mcCurrentImages[0] || ''
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gọi AI thất bại');
+        if (data.postCode && !document.getElementById('mc_postCode').value.trim()) {
+          document.getElementById('mc_postCode').value = data.postCode;
+        }
+        document.getElementById('mc_aiContent').value = data.aiContent || '';
+        if (typeof data.isFullSet === 'boolean' && document.getElementById('mc_isFullSet')) {
+          document.getElementById('mc_isFullSet').checked = data.isFullSet;
+        }
+        mcCaptionManuallyEdited = false;
+        mcSyncCostAndCaption(true);
+        if (meta) {
+          const setHint = typeof data.isFullSet === 'boolean' ? (data.isFullSet ? ' · Nhận diện: Cả set (Fullset)' : ' · Nhận diện: Đồ lẻ (#xxxk)') : '';
+          meta.textContent = 'Đã sinh bằng model: ' + data.modelUsed + (data.usedImage ? ' (có phân tích ảnh sản phẩm)' : '') + setHint;
+        }
+      } catch (err) {
+        if (meta) meta.textContent = '';
+        mcSetNotice('mc_formNotice', 'Lỗi AI: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ AI viết 1 dòng content';
+      }
+    }
+
+    function mcCollectFormPostPayload(status) {
+      const price1688Ndt = Number(document.getElementById('mc_priceNdt').value || 0);
+      const quantity = Number(document.getElementById('mc_quantity').value || 1);
+      return {
+        id: document.getElementById('mc_editingPostId').value.trim() || undefined,
+        postCode: document.getElementById('mc_postCode').value.trim() || undefined,
+        isFullSet: Boolean(document.getElementById('mc_isFullSet') && document.getElementById('mc_isFullSet').checked),
+        title: document.getElementById('mc_title').value.trim(),
+        price1688Ndt,
+        quantity,
+        sizeText: document.getElementById('mc_sizeText').value.trim(),
+        aiContent: document.getElementById('mc_aiContent').value.trim(),
+        finalCaption: document.getElementById('mc_finalCaption').value.trim(),
+        images: mcCurrentImages.slice(),
+        status: status || 'DRAFT'
+      };
+    }
+
+    async function mcSavePost(status) {
+      const payload = mcCollectFormPostPayload(status);
+      if (!payload.images.length) {
+        mcSetNotice('mc_formNotice', 'Vui lòng chọn ít nhất 1 ảnh (khuyến nghị 4–6 ảnh) trước khi lưu.', true);
+        return null;
+      }
+      if (!payload.finalCaption) {
+        mcSyncCostAndCaption(true);
+        payload.finalCaption = document.getElementById('mc_finalCaption').value.trim();
+      }
+      try {
+        const res = await fetch('/api/mochi/posts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Lưu bài đăng thất bại');
+        document.getElementById('mc_editingPostId').value = data.post.id;
+        if (data.post.postCode) document.getElementById('mc_postCode').value = data.post.postCode;
+        document.getElementById('mc_formHeading').textContent = '2. Chỉnh sửa bài #' + data.post.id.slice(-6) + ' & Tính COST';
+        mcSetNotice('mc_formNotice', 'Đã lưu bài vào danh sách Mochi (Giá COST: ' + mcFormatVnd(data.post.costVnd) + ').', false);
+        mcRenderPostsTable(data.posts || []);
+        loadMochiState(false);
+        return data.post;
+      } catch (err) {
+        mcSetNotice('mc_formNotice', 'Lỗi lưu bài: ' + err.message, true);
+        return null;
+      }
+    }
+
+    async function mcPostNowFromForm() {
+      const saved = await mcSavePost('PENDING');
+      if (!saved) return;
+      await mcPostById(saved.id);
+    }
+
+    async function mcPostById(postId) {
+      if (!confirm('Xác nhận đăng bài này lên Group Facebook Mochi ngay bây giờ?')) return;
+      mcSetNotice('mc_formNotice', 'Đang kích hoạt đăng bài lên Group Facebook Mochi...', false);
+      try {
+        const res = await fetch('/api/mochi/post-now', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postId })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không thể đăng bài');
+        mcSetNotice('mc_formNotice', data.message || 'Đang đăng bài...', false);
+        loadMochiState(false);
+      } catch (err) {
+        mcSetNotice('mc_formNotice', 'Lỗi đăng bài: ' + err.message, true);
+      }
+    }
+
+    function mcEditPost(postId) {
+      const posts = (mcStateCache && mcStateCache.posts) || [];
+      const post = posts.find((p) => p.id === postId);
+      if (!post) return;
+      mcToggleManualForm(true);
+      document.getElementById('mc_editingPostId').value = post.id;
+      document.getElementById('mc_formHeading').textContent = '2. Chỉnh sửa bài #' + (post.postCode || post.id.slice(-6)) + ' & Tính COST';
+      document.getElementById('mc_postCode').value = post.postCode || '';
+      if (document.getElementById('mc_isFullSet')) document.getElementById('mc_isFullSet').checked = Boolean(post.isFullSet);
+      document.getElementById('mc_title').value = post.title || '';
+      document.getElementById('mc_priceNdt').value = post.price1688Ndt || '';
+      document.getElementById('mc_quantity').value = post.quantity >= 2 ? '2' : '1';
+      document.getElementById('mc_sizeText').value = post.sizeText || '';
+      document.getElementById('mc_aiContent').value = post.aiContent || '';
+      document.getElementById('mc_finalCaption').value = post.finalCaption || '';
+      mcCaptionManuallyEdited = true;
+      mcCurrentImages = Array.isArray(post.images) ? post.images.slice() : [];
+      mcRenderThumbs();
+      mcSyncCostAndCaption(false);
+      document.getElementById('mc_formHeading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function mcResetPostForm() {
+      document.getElementById('mc_editingPostId').value = '';
+      document.getElementById('mc_formHeading').textContent = '2. Tạo bài & Tính COST';
+      document.getElementById('mc_postCode').value = mcComputeNextPostCode();
+      if (document.getElementById('mc_isFullSet')) document.getElementById('mc_isFullSet').checked = false;
+      document.getElementById('mc_title').value = '';
+      document.getElementById('mc_priceNdt').value = '';
+      document.getElementById('mc_quantity').value = '1';
+      document.getElementById('mc_sizeText').value = '';
+      document.getElementById('mc_aiContent').value = '';
+      document.getElementById('mc_finalCaption').value = '';
+      document.getElementById('mc_aiMeta').textContent = '';
+      mcCaptionManuallyEdited = false;
+      mcCurrentImages = [];
+      mcRenderThumbs();
+      mcSyncCostAndCaption(false);
+      mcSetNotice('mc_formNotice', '', false);
+    }
+
+    async function mcDeletePost(postId) {
+      if (!confirm('Xóa bài đăng này khỏi danh sách Mochi? (Ảnh gốc không bị xóa cho đến khi bạn bấm Dọn ảnh thừa)')) return;
+      try {
+        const res = await fetch('/api/mochi/posts/' + encodeURIComponent(postId), { method: 'DELETE' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Xóa bài thất bại');
+        if (document.getElementById('mc_editingPostId').value === postId) {
+          mcResetPostForm();
+        }
+        mcQueueDirtySet.delete(postId);
+        mcRenderQueueCards(data.posts || [], true);
+        mcRenderPostsTable(data.posts || []);
+        loadMochiState(false);
+      } catch (err) {
+        mcSetNotice('mc_formNotice', 'Lỗi xóa bài: ' + err.message, true);
+      }
+    }
+
+    function mcRenderScanStatus(scan) {
+      const box = document.getElementById('mc_scanStatusBox');
+      const btnStart = document.getElementById('mc_btnScan1688');
+      const btnStop = document.getElementById('mc_btnStopScan1688');
+      if (!box) return;
+
+      const running = Boolean(scan && scan.running);
+      if (btnStart) btnStart.disabled = running;
+      if (btnStop) btnStop.style.display = running ? 'inline-flex' : 'none';
+
+      const phase = String((scan && scan.phase) || 'IDLE');
+      const msg = (scan && scan.message) ? scan.message : 'Sẵn sàng quét shop 1688';
+      const statsText = (scan && (scan.totalShops > 0 || scan.scannedCount > 0 || scan.createdDraftsCount > 0))
+        ? ' [Shop ' + (scan.currentShopIndex || 0) + '/' + (scan.totalShops || 0) +
+          ' · Đã quét: ' + (scan.scannedCount || 0) +
+          ' · AI chọn: ' + (scan.selectedCount || 0) +
+          ' · DRAFT đã tạo: ' + (scan.createdDraftsCount || 0) + ']'
+        : '';
+
+      if (phase === 'CAPTCHA_STOPPED' || (scan && scan.captchaBlocked)) {
+        box.style.background = '#fef2f2';
+        box.style.borderColor = '#fca5a5';
+        box.style.color = '#991b1b';
+      } else if (phase === 'ERROR') {
+        box.style.background = '#fef2f2';
+        box.style.borderColor = '#fecaca';
+        box.style.color = '#b91c1c';
+      } else if (running) {
+        box.style.background = '#fffbeb';
+        box.style.borderColor = '#fcd34d';
+        box.style.color = '#92400e';
+      } else if (phase === 'DONE') {
+        box.style.background = '#ecfdf5';
+        box.style.borderColor = '#6ee7b7';
+        box.style.color = '#065f46';
+      } else {
+        box.style.background = '#ffffff';
+        box.style.borderColor = 'var(--border)';
+        box.style.color = 'var(--muted)';
+      }
+
+      const tu = (scan && scan.tokenUsage) || {};
+      const activeModel = (scan && scan.activeModel) ? String(scan.activeModel) : '';
+      const totalTok = Number(tu.totalTokens) || 0;
+      const promptTok = Number(tu.promptTokens) || 0;
+      const outputTok = Number(tu.outputTokens) || 0;
+      const showAiLine = Boolean(running || activeModel || totalTok > 0 || (Number(tu.calls) || 0) > 0);
+      const aiLineHtml = showAiLine
+        ? '<div style="margin-top:4px;font-size:11.5px;opacity:0.92;">🤖 Model: <strong>' + escapeHtml(activeModel || '—') + '</strong> · Token phiên: <strong>' + totalTok.toLocaleString('vi-VN') + '</strong> (In: ' + promptTok.toLocaleString('vi-VN') + ' / Out: ' + outputTok.toLocaleString('vi-VN') + ')</div>'
+        : '';
+      box.innerHTML = '<div>' + escapeHtml(msg + statsText) + '</div>' + aiLineHtml;
+      if (Array.isArray(window._mcGeminiModels) && window._mcGeminiModels.length) {
+        mcRenderGeminiBadges(window._mcGeminiModels, scan || {});
+      }
+    }
+
+    function mcRenderGeminiBadges(models, scan) {
+      const modelsEl = document.getElementById('mc_geminiModelsList');
+      if (!modelsEl || !Array.isArray(models) || !models.length) return;
+      const aiModels = (scan && scan.aiModels && typeof scan.aiModels === 'object') ? scan.aiModels : {};
+      modelsEl.innerHTML = models.map((m, idx) => {
+        const info = aiModels[m] || { status: 'idle', note: '', totalTokens: 0, promptTokens: 0, outputTokens: 0, lastMs: 0 };
+        const st = String(info.status || 'idle');
+        let bg = idx === 0 ? '#dbeafe' : '#f3f4f6';
+        let color = idx === 0 ? '#1d4ed8' : '#4b5563';
+        let border = idx === 0 ? '#93c5fd' : '#e5e7eb';
+        let prefix = idx === 0 ? '★ ' : '';
+        let suffix = '';
+        let fw = '500';
+        if (st === 'running') {
+          bg = '#1d4ed8'; color = '#ffffff'; border = '#1e40af'; prefix = '● '; suffix = ' (đang gọi)'; fw = '700';
+        } else if (st === 'ok') {
+          bg = '#dcfce7'; color = '#166534'; border = '#86efac'; prefix = '✓ ';
+          suffix = (Number(info.totalTokens) > 0) ? (' · ' + Number(info.totalTokens).toLocaleString('vi-VN') + ' tok') : '';
+          fw = '600';
+        } else if (st === 'quota') {
+          bg = '#ffedd5'; color = '#c2410c'; border = '#fdba74'; prefix = '⚠ '; suffix = ' (429)'; fw = '600';
+        } else if (st === 'error') {
+          bg = '#fee2e2'; color = '#b91c1c'; border = '#fca5a5'; prefix = '✕ '; suffix = ' (lỗi)'; fw = '600';
+        }
+        const tip = m + ' | Trạng thái: ' + st + (info.note ? (' (' + info.note + ')') : '') +
+          (Number(info.totalTokens) > 0 ? (' | Token: ' + info.totalTokens + ' (In: ' + (info.promptTokens || 0) + ', Out: ' + (info.outputTokens || 0) + ')') : '');
+        return '<span title="' + escapeHtml(tip) + '" style="font-size:11px;font-weight:' + fw + ';padding:2px 6px;border-radius:6px;background:' + bg + ';color:' + color + ';border:1px solid ' + border + ';">' +
+          prefix + escapeHtml(m) + escapeHtml(suffix) + '</span>';
+      }).join('');
+    }
+
+    async function mcStartScan1688() {
+      const limitPerShop = Number(document.getElementById('mc_scanLimitPerShop').value) || 15;
+      const topPerShop = Number(document.getElementById('mc_scanTopPerShop').value) || 2;
+      mcRenderScanStatus({ running: true, phase: 'OPENING', message: 'Đang khởi chạy quét Shop 1688...' });
+      try {
+        const res = await fetch('/api/mochi/scan-1688', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limitPerShop, topPerShop })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không thể bắt đầu quét 1688');
+        mcRenderScanStatus(data.scan || { running: true, phase: 'OPENING', message: data.message });
+        loadMochiState(false);
+      } catch (err) {
+        mcRenderScanStatus({ running: false, phase: 'ERROR', message: 'Lỗi: ' + err.message });
+      }
+    }
+
+    async function mcStopScan1688() {
+      try {
+        const res = await fetch('/api/mochi/scan-stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không dừng được phiên quét');
+        mcSetNotice('mc_configNotice', data.message || 'Đã gửi lệnh dừng quét.', false);
+      } catch (err) {
+        mcSetNotice('mc_configNotice', 'Lỗi dừng quét: ' + err.message, true);
+      }
+    }
+
+    function mcFormatDateTimeVN(isoStr) {
+      if (!isoStr) return '—';
+      const ms = new Date(isoStr).getTime();
+      if (!Number.isFinite(ms)) return String(isoStr);
+      const vn = new Date(ms + 7 * 60 * 60 * 1000);
+      const dd = String(vn.getUTCDate()).padStart(2, '0');
+      const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+      const yyyy = vn.getUTCFullYear();
+      const hh = String(vn.getUTCHours()).padStart(2, '0');
+      const mi = String(vn.getUTCMinutes()).padStart(2, '0');
+      return dd + '/' + mm + '/' + yyyy + ' ' + hh + ':' + mi;
+    }
+
+    function mcRenderScheduleStatus(sched) {
+      const box = document.getElementById('mc_scheduleStatusBox');
+      const btnAuto = document.getElementById('mc_btnAutoSchedule');
+      const btnRun = document.getElementById('mc_btnScheduleBatch');
+      const btnStop = document.getElementById('mc_btnStopSchedule');
+      if (!box) return;
+
+      const running = Boolean(sched && sched.running);
+      if (btnAuto) btnAuto.disabled = running;
+      if (btnRun) btnRun.disabled = running;
+      if (btnStop) btnStop.style.display = running ? 'inline-flex' : 'none';
+
+      const msg = (sched && sched.message) ? sched.message : 'Sẵn sàng lên lịch hàng loạt';
+      const statsText = (sched && sched.totalCount > 0)
+        ? ' [Tiến độ: ' + (sched.processedCount || 0) + '/' + sched.totalCount +
+          ' · Thành công: ' + (sched.succeededCount || 0) +
+          ' · Lỗi: ' + (sched.failedCount || 0) + ']'
+        : '';
+
+      if (running) {
+        box.style.background = '#fffbeb';
+        box.style.borderColor = '#fcd34d';
+        box.style.color = '#92400e';
+      } else if (sched && sched.failedCount > 0 && sched.processedCount > 0) {
+        box.style.background = '#fef2f2';
+        box.style.borderColor = '#fca5a5';
+        box.style.color = '#991b1b';
+      } else if (sched && sched.succeededCount > 0 && sched.finishedAt) {
+        box.style.background = '#ecfdf5';
+        box.style.borderColor = '#6ee7b7';
+        box.style.color = '#065f46';
+      } else {
+        box.style.background = '#ffffff';
+        box.style.borderColor = 'var(--border)';
+        box.style.color = 'var(--muted)';
+      }
+
+      box.textContent = msg + statsText;
+    }
+
+    async function mcAutoSchedule() {
+      const defaultTime = (document.getElementById('mc_schedDefaultTime').value || '09:00').trim();
+      const windowEndTime = ((document.getElementById('mc_schedWindowEndTime') || {}).value || '21:00').trim();
+      const maxPostsPerDay = Math.max(1, Math.min(10, Number(document.getElementById('mc_schedMaxPerDay').value) || 1));
+      const intervalMinutes = Math.max(15, Math.min(720, Number((document.getElementById('mc_schedIntervalMinutes') || {}).value) || 180));
+      const queueIds = ((mcStateCache && mcStateCache.posts) || []).filter((p) => p && p.status === 'PENDING').map((p) => p.id);
+      if (!queueIds.length) {
+        mcRenderScheduleStatus({ running: false, message: 'Hàng chờ đang trống. Hãy tích chọn bài từ bảng dưới và bấm "Đẩy lên hàng chờ đăng bài".' });
+        return;
+      }
+      mcRenderScheduleStatus({ running: false, message: 'Đang chia lại lịch chống trùng giờ cho ' + queueIds.length + ' bài trong hàng chờ...' });
+      try {
+        const res = await fetch('/api/mochi/queue/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postIds: queueIds, defaultTime, windowEndTime, maxPostsPerDay, intervalMinutes })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Chia lại lịch hàng chờ thất bại');
+        const preview = (data.pushedItems || [])
+          .slice(0, 4)
+          .map((it) => it.postCode + ' (' + mcFormatDateTimeVN(it.scheduledAt) + ')')
+          .join(', ');
+        mcRenderScheduleStatus({
+          running: false,
+          succeededCount: data.pushedCount,
+          finishedAt: new Date().toISOString(),
+          message: 'Đã chia lại lịch chống trùng giờ cho ' + data.pushedCount + ' bài trong hàng chờ: ' + preview + (data.pushedCount > 4 ? '...' : '')
+        });
+        mcQueueDirtySet.clear();
+        mcRenderQueueCards(data.posts || [], true);
+        mcRenderPostsTable(data.posts || []);
+        loadMochiState(false);
+      } catch (err) {
+        mcRenderScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi chia lịch: ' + err.message });
+      }
+    }
+
+    async function mcStartScheduleBatch() {
+      if (!confirm('Chạy lên lịch hàng loạt tất cả các bài PENDING đã có thời gian hẹn lên Group Facebook Mochi?')) return;
+      mcRenderScheduleStatus({ running: true, message: 'Đang khởi chạy lên lịch hàng loạt...' });
+      try {
+        const res = await fetch('/api/mochi/schedule-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không thể chạy lên lịch hàng loạt');
+        mcRenderScheduleStatus(data.schedule || { running: true, message: data.message });
+        loadMochiState(false);
+      } catch (err) {
+        mcRenderScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi: ' + err.message });
+      }
+    }
+
+    async function mcStopScheduleBatch() {
+      try {
+        const res = await fetch('/api/mochi/schedule-stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không dừng được phiên lên lịch');
+        mcRenderScheduleStatus({ running: Boolean(data.running), message: data.message || 'Đã gửi lệnh dừng.' });
+      } catch (err) {
+        mcRenderScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi dừng: ' + err.message });
+      }
+    }
+  </script>
 </body>
 </html>

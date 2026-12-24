@@ -69,32 +69,168 @@ async function processSingleInstagramPost(context, job, cfg, options = {}) {
       throw new Error(`CHUA_DANG_NHAP_INSTAGRAM: Trinh duyet chua dang nhap (${page.url()}).`);
     }
 
-    // Mo hop thoai Tao bai viet moi (ho tro giao dien tieng Viet & tieng Anh)
-    const createBySvg = page
-      .locator('a, [role="link"], [role="button"]')
-      .filter({
-        has: page.locator(
-          'svg[aria-label="Bài viết mới"], svg[aria-label="Tạo"], svg[aria-label="New post"], svg[aria-label="Create"]'
-        )
-      })
-      .first();
-    const createByText = page
-      .locator('a, [role="link"], [role="button"]')
-      .filter({ hasText: /^(Tạo|Create)$/i })
-      .first();
-    const createBtn = createBySvg.or(createByText).first();
+    // Mo hop thoai Tao bai viet moi (ho tro DOM moi: nut Post/Bai viet tren sidebar & DOM cu: Create/Tao, ca EN & VI)
+    const createSvgSelector = [
+      'svg[aria-label="Bài viết mới"]',
+      'svg[aria-label="Tạo"]',
+      'svg[aria-label="Bài viết"]',
+      'svg[aria-label="New post"]',
+      'svg[aria-label="Create"]',
+      'svg[aria-label="Post"]'
+    ].join(', ');
+    const createClickableVisible = 'a:visible, button:visible, div[role="button"]:visible, [role="button"]:visible, [role="link"]:visible';
+    const createAriaSelector = [
+      'Bài viết mới',
+      'Tạo',
+      'Bài viết',
+      'New post',
+      'Create',
+      'Post'
+    ]
+      .flatMap((lbl) => [
+        `a[aria-label="${lbl}"]:visible`,
+        `button[aria-label="${lbl}"]:visible`,
+        `div[role="button"][aria-label="${lbl}"]:visible`,
+        `[role="button"][aria-label="${lbl}"]:visible`,
+        `[role="link"][aria-label="${lbl}"]:visible`
+      ])
+      .join(', ');
 
-    await createBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {
-      throw new Error('KHONG_TIM_THAY_NUT_TAO: Khong thay nut Tao (+ Create) tren thanh dieu huong.');
-    });
-    await createBtn.click();
+    const createCandidates = [
+      // 1. Nut dieu huong chua SVG aria-label (hoat dong ca khi sidebar thu gon chi hien icon)
+      page.locator(createClickableVisible).filter({ has: page.locator(createSvgSelector) }).first(),
+      // 2. Fallback SVG <title> neu aria-label tren SVG bi doi/thieu
+      page
+        .locator(createClickableVisible)
+        .filter({ has: page.locator('svg title', { hasText: /^(Bài viết mới|Tạo|Bài viết|New post|Create|Post)$/i }) })
+        .first(),
+      // 3. Phan tu clickable co aria-label truc tiep
+      page.locator(createAriaSelector).first(),
+      // 4. Text hien thi khi sidebar mo rong ("Tạo" / "Create" / "Bài viết mới" / "New post")
+      page
+        .locator('a:visible, button:visible, div[role="button"]:visible, [role="button"]:visible, [role="link"]:visible, span:visible')
+        .filter({ hasText: /^(Tạo|Create|Bài viết mới|New post)$/i })
+        .first(),
+      // 5. Text "Bài viết" / "Post" tren nut sidebar co icon SVG (tranh nham nut Post trong comment)
+      page
+        .locator(createClickableVisible)
+        .filter({ has: page.locator('svg'), hasText: /^(Bài viết|Post)$/i })
+        .first()
+    ];
+
+    async function findVisibleCreateButton(timeoutMs = 15000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        for (const loc of createCandidates) {
+          if (await loc.isVisible().catch(() => false)) {
+            const ok = await loc
+              .evaluate((el) => {
+                if (!el || !el.isConnected || el.closest('article')) return false;
+                const st = window.getComputedStyle(el);
+                if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+              })
+              .catch(() => false);
+            if (ok) return loc;
+          }
+        }
+        await page.waitForTimeout(300);
+      }
+      return null;
+    }
+
+    let clickedCreate = false;
+    const createBtn = await findVisibleCreateButton(15000);
+    if (createBtn) {
+      await createBtn.click();
+      clickedCreate = true;
+    } else {
+      // Fallback evaluate: di tu svg[aria-label]/svg title/span visible tren thanh dieu huong len ancestor clickable
+      clickedCreate = await page
+        .evaluate(() => {
+          const labelRe = /^(bài viết mới|tạo|bài viết|new post|create|post)$/i;
+          const isOnScreen = (el) => {
+            if (!el || !el.isConnected) return false;
+            const st = window.getComputedStyle(el);
+            if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+          };
+          const toClickable = (el) =>
+            el.closest('a, button, div[role="button"], [role="button"], [role="link"], [tabindex="0"]') || el;
+
+          for (const svg of document.querySelectorAll('svg')) {
+            if (!isOnScreen(svg) || svg.closest('article')) continue;
+            const aria = (svg.getAttribute('aria-label') || '').trim();
+            const titleEl = svg.querySelector('title');
+            const title = titleEl ? (titleEl.textContent || '').trim() : '';
+            if (labelRe.test(aria) || labelRe.test(title)) {
+              const target = toClickable(svg);
+              if (isOnScreen(target)) {
+                target.click();
+                return true;
+              }
+            }
+          }
+
+          for (const el of document.querySelectorAll('a, button, div[role="button"], [role="button"], [role="link"], span')) {
+            if (!isOnScreen(el) || el.closest('article')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.left > 350 && r.top > 100) continue;
+            const txt = (el.innerText || '').trim();
+            const aria = (el.getAttribute('aria-label') || '').trim();
+            if (labelRe.test(txt) || labelRe.test(aria)) {
+              const target = toClickable(el);
+              if (isOnScreen(target)) {
+                target.click();
+                return true;
+              }
+            }
+          }
+          return false;
+        })
+        .catch(() => false);
+    }
+
+    if (!clickedCreate) {
+      const navDebug = await page
+        .evaluate(() =>
+          Array.from(document.querySelectorAll('svg[aria-label]'))
+            .filter((s) => {
+              const r = s.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && r.left < 350;
+            })
+            .map((s) => s.getAttribute('aria-label'))
+            .slice(0, 15)
+        )
+        .catch(() => []);
+      await writeLog(
+        'WARN',
+        `[Instagram] Khong tim thay nut Tao/Post (url=${page.url()}, navSvgs=${JSON.stringify(navDebug)}). Se chup anh loi vao logs/.`
+      );
+      throw new Error(
+        `KHONG_TIM_THAY_NUT_TAO: Khong thay nut Tao/Dang bai (Create/New post/Post/Tạo/Bài viết) tren thanh dieu huong (navSvgs=${navDebug.join(', ') || 'none'}).`
+      );
+    }
     await humanDelay(800);
 
-    // Neu Instagram mo menu phu (Bai viet / Video truc tiep), chon "Bài viết" / "Post"
-    const postMenuItem = page.getByText(/^(Bài viết|Post)$/i).first();
-    if (await postMenuItem.isVisible().catch(() => false)) {
-      await postMenuItem.click();
-      await humanDelay(600);
+    // Neu Instagram mo menu phu (Create/Tao -> Bai viet / Post) ma chua mo dialog upload, chon "Bài viết" / "Post"
+    const dialogAlreadyOpen = await page
+      .locator('[role="dialog"]')
+      .last()
+      .waitFor({ state: 'visible', timeout: 1500 })
+      .then(() => true)
+      .catch(() => false);
+    if (!dialogAlreadyOpen) {
+      const postMenuItem = page
+        .locator('[role="menu"] [role="menuitem"]:visible, [role="menu"] [role="button"]:visible, [role="menu"] a:visible, [role="menuitem"]:visible, [role="button"]:visible, [role="link"]:visible, a:visible, button:visible, span:visible')
+        .filter({ hasText: /^(Bài viết|Post)$/i })
+        .last();
+      if (await postMenuItem.isVisible().catch(() => false)) {
+        await postMenuItem.click();
+        await humanDelay(600);
+      }
     }
 
     const dialog = page.locator('[role="dialog"]').last();
