@@ -1871,7 +1871,8 @@ function getRunningChannelsList() {
           scheduleDefaultTime: body.scheduleDefaultTime !== undefined ? body.scheduleDefaultTime : body.defaultPostTime,
           windowEndTime: body.windowEndTime !== undefined ? body.windowEndTime : body.scheduleWindowEndTime,
           scheduleMaxPerDay: body.scheduleMaxPerDay !== undefined ? body.scheduleMaxPerDay : body.maxPostsPerDay,
-          scheduleIntervalMinutes: body.scheduleIntervalMinutes !== undefined ? body.scheduleIntervalMinutes : body.minGapMinutes
+          scheduleIntervalMinutes: body.scheduleIntervalMinutes !== undefined ? body.scheduleIntervalMinutes : body.minGapMinutes,
+          scheduleJitterMinutes: body.scheduleJitterMinutes !== undefined ? body.scheduleJitterMinutes : body.jitterMinutes
         });
         sendJson(res, 200, {
           ok: true,

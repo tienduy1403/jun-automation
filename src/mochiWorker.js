@@ -9,6 +9,10 @@ const {
   MOCHI_PROFILE_1688_DIR,
   MOCHI_PROFILE_FB_DIR,
   loadMochiConfig,
+  normalizeShopUrlKey,
+  dedupeShopUrls,
+  updateMochiShopMeta,
+  toVietnamIsoString,
   resolveEffectiveGeminiApiKey,
   detectIsFullSetFromText,
   generateNextMochiPostCode,
@@ -21,6 +25,7 @@ const {
   hasDuplicateImagesInExclusion,
   calculateMochiCost,
   calculateMochiSplitPricing,
+  formatMochiSplitPriceNote,
   buildMochiCaption,
   readMochiPosts,
   upsertMochiPost,
@@ -397,7 +402,10 @@ async function generateMochiAiContent(input = {}) {
   const title = String(input.title || '').trim();
   const sizeText = String(input.sizeText || '').trim();
   const criteria = String(input.criteria || config.criteria || '').trim();
-  const cost = calculateMochiCost(input.price1688Ndt, input.quantity);
+  const cost = calculateMochiCost(input.price1688Ndt, input.quantity, {
+    exchangeRateCny: input.exchangeRateCny !== undefined ? input.exchangeRateCny : config.exchangeRateCny,
+    fixedMarkupVnd: input.fixedMarkupVnd !== undefined ? input.fixedMarkupVnd : config.fixedMarkupVnd
+  });
 
   let imagePart = null;
   const candidateImage = String(input.imagePath || '').trim();
@@ -1030,7 +1038,18 @@ async function callGeminiJsonRaw(modelName, apiKey, promptText, imagePart, tempe
   const timer = setTimeout(() => controller.abort(), 28000);
 
   const parts = [{ text: promptText }];
-  if (imagePart) {
+  if (Array.isArray(imagePart)) {
+    for (const item of imagePart) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.text) {
+        parts.push({ text: String(item.text) });
+      } else if (item.inlineData && item.inlineData.data) {
+        parts.push({ inlineData: item.inlineData });
+      } else if (item.mimeType && item.data) {
+        parts.push({ inlineData: { mimeType: item.mimeType, data: item.data } });
+      }
+    }
+  } else if (imagePart) {
     parts.push({ inlineData: imagePart });
   }
 
@@ -1143,8 +1162,16 @@ function parseOfferListFromModulePayload(payload) {
       : (Number.isFinite(handPrice) && handPrice > 0 ? handPrice : 0);
 
     const coverImages = [];
+    let thumbUrl = '';
     if (Array.isArray(item.offerImages)) {
       for (const imgObj of item.offerImages) {
+        const rawThumb = imgObj && (imgObj.size310x310ImageURI || imgObj.size230x230ImageURI || imgObj.imageURI);
+        if (!thumbUrl && rawThumb) {
+          let t = String(rawThumb).trim();
+          if (t.startsWith('//')) t = 'https:' + t;
+          else if (t.startsWith('img/')) t = 'https://cbu01.alicdn.com/' + t;
+          if (/^https?:\/\//i.test(t)) thumbUrl = t;
+        }
         const uri = imgObj && (imgObj.imageURI || imgObj.size310x310ImageURI || imgObj.size230x230ImageURI);
         const normUrl = normalize1688ImageUrl(uri, true);
         if (normUrl && !coverImages.includes(normUrl)) coverImages.push(normUrl);
@@ -1159,6 +1186,7 @@ function parseOfferListFromModulePayload(payload) {
       salesText: String(item.vagueSaleQuantity || item.bookedCount || '').trim(),
       bookedCount: Number(item.bookedCount || 0) || 0,
       thirtySales: Number(item.thirtySaleQuantity || 0) || 0,
+      thumbUrl,
       coverImages,
       detailUrl: `https://detail.1688.com/offer/${offerId}.html`
     });
@@ -1166,11 +1194,205 @@ function parseOfferListFromModulePayload(payload) {
   return out;
 }
 
-async function scanSingle1688ShopList(page, shopUrl, limitPerShop) {
+const MOCHI_MAX_PAGES_PER_SHOP = 10;
+
+async function collectPaginatedUniqueOffers({
+  fetchPageOffers,
+  isExcludedFn = null,
+  limitPerShop = 15,
+  maxPagesPerShop = MOCHI_MAX_PAGES_PER_SHOP,
+  shouldStopFn = null
+} = {}) {
+  const safeLimit = Math.min(500, Math.max(1, Math.floor(Number(limitPerShop) || 15)));
+  const safeMaxPages = Math.min(20, Math.max(1, Math.floor(Number(maxPagesPerShop) || MOCHI_MAX_PAGES_PER_SHOP)));
+  const newOffers = [];
+  const seenOfferIds = new Set();
+  let totalScannedCount = 0;
+  let skippedDupCount = 0;
+  let pagesVisited = 0;
+  let stopReason = 'COMPLETED';
+
+  for (let pageNum = 1; pageNum <= safeMaxPages; pageNum++) {
+    if (typeof shouldStopFn === 'function' && shouldStopFn()) {
+      stopReason = 'STOPPED_BY_USER';
+      break;
+    }
+
+    const pageRes = await fetchPageOffers(pageNum);
+    pagesVisited = pageNum;
+    const pageOffers = Array.isArray(pageRes && pageRes.offers) ? pageRes.offers : [];
+    const hasNextPage = Boolean(pageRes && pageRes.hasNextPage);
+
+    let addedRawThisPage = 0;
+    for (const o of pageOffers) {
+      const oid = String(o && o.offerId ? o.offerId : '').trim();
+      if (!oid || seenOfferIds.has(oid)) continue;
+      seenOfferIds.add(oid);
+      addedRawThisPage += 1;
+      totalScannedCount += 1;
+
+      const excluded = typeof isExcludedFn === 'function' ? Boolean(isExcludedFn(o)) : false;
+      if (excluded) {
+        skippedDupCount += 1;
+        continue;
+      }
+
+      newOffers.push(o);
+      if (newOffers.length >= safeLimit) {
+        stopReason = 'QUOTA_REACHED';
+        break;
+      }
+    }
+
+    if (newOffers.length >= safeLimit) {
+      stopReason = 'QUOTA_REACHED';
+      break;
+    }
+    if (addedRawThisPage === 0) {
+      stopReason = 'NO_NEW_ITEMS_ON_PAGE';
+      break;
+    }
+    if (!hasNextPage) {
+      stopReason = 'NO_NEXT_PAGE';
+      break;
+    }
+    if (pageNum >= safeMaxPages) {
+      stopReason = 'MAX_PAGES_REACHED';
+      break;
+    }
+  }
+
+  return {
+    newOffers,
+    totalScannedCount,
+    skippedDupCount,
+    pagesVisited,
+    stopReason
+  };
+}
+
+async function extractDomOffersFromShopPage(page) {
+  const domOffers = await page
+    .evaluate(() => {
+      const clean = (s, max = 200) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
+      const links = Array.from(document.querySelectorAll('a[href*="detail.1688.com/offer/"], a[href*="/offer/"]'));
+      const seen = new Set();
+      const out = [];
+      for (const a of links) {
+        const href = a.href || a.getAttribute('href') || '';
+        const m = href.match(/offer\/(\d+)\.html/);
+        if (!m || seen.has(m[1])) continue;
+        seen.add(m[1]);
+        let card = a;
+        for (let up = 0; up < 5 && card.parentElement; up++) {
+          const txt = clean(card.innerText, 260);
+          if (card.querySelector('img') && /[¥￥]\s*\d/.test(txt) && txt.length > 8 && txt.length < 320) break;
+          card = card.parentElement;
+        }
+        const txt = clean(card.innerText, 260);
+        const priceMatch = txt.match(/[¥￥]\s*(\d+(?:\s*\.\s*\d{1,2})?)/);
+        const salesMatch = txt.match(/已售\s*([0-9.]+万?\+?)/);
+        const img = card.querySelector('img');
+        const rawImg = img ? (img.getAttribute('src') || img.getAttribute('data-src') || '') : '';
+        out.push({
+          offerId: m[1],
+          title: txt.replace(/[¥￥].*$/, '').trim(),
+          priceNdt: priceMatch ? parseFloat(priceMatch[1].replace(/\s+/g, '')) : 0,
+          salesText: salesMatch ? salesMatch[1] : '',
+          bookedCount: 0,
+          thirtySales: 0,
+          thumbUrl: rawImg,
+          coverImages: rawImg ? [rawImg] : [],
+          detailUrl: `https://detail.1688.com/offer/${m[1]}.html`
+        });
+      }
+      return out;
+    })
+    .catch(() => []);
+
+  for (const item of domOffers) {
+    let t = String(item.thumbUrl || '').trim();
+    if (t.startsWith('//')) t = 'https:' + t;
+    item.thumbUrl = /^https?:\/\//i.test(t) ? t : '';
+    item.coverImages = (item.coverImages || []).map((u) => normalize1688ImageUrl(u, true)).filter(Boolean);
+  }
+  return domOffers;
+}
+
+async function findAndClick1688NextPage(page, currentPageNum) {
+  await page
+    .evaluate(() => {
+      window.scrollTo(0, Math.floor(document.body.scrollHeight * 0.85));
+    })
+    .catch(() => {});
+  await humanPause(700, 1200);
+
+  const nextSelectors = [
+    'a.fui-next:not(.fui-next-disabled)',
+    'button.next-next:not([disabled]):not(.next-disabled)',
+    'button[aria-label*="下一页"]:not([disabled])',
+    '[class*="pagination"] [class*="next"]:not([class*="disabled"]):not([disabled])',
+    '[class*="pager"] [class*="next"]:not([class*="disabled"]):not([disabled])',
+    'a:has-text("下一页")',
+    'button:has-text("下一页")',
+    'a:has-text("Next")',
+    'button:has-text("Next")'
+  ];
+
+  for (const sel of nextSelectors) {
+    try {
+      const loc = page.locator(sel).first();
+      if ((await loc.count()) === 0) continue;
+      if (!(await loc.isVisible().catch(() => false))) continue;
+      const isDisabled = await loc
+        .evaluate((el) => {
+          const cls = String(el.className || '').toLowerCase();
+          const ariaDis = String(el.getAttribute('aria-disabled') || '').toLowerCase();
+          return Boolean(el.disabled) || ariaDis === 'true' || cls.includes('disabled') || cls.includes('disable');
+        })
+        .catch(() => true);
+      if (isDisabled) continue;
+      await loc.scrollIntoViewIfNeeded().catch(() => {});
+      await loc.click({ timeout: 5000 });
+      return true;
+    } catch (_) {}
+  }
+
+  // Fallback: tim nut so trang (currentPageNum + 1) trong thanh phan trang
+  const nextNumStr = String(currentPageNum + 1);
+  try {
+    const clickedNum = await page.evaluate((targetPage) => {
+      const containers = document.querySelectorAll('[class*="pagination"], [class*="pager"], .fui-paging');
+      for (const box of containers) {
+        const btns = box.querySelectorAll('a, button');
+        for (const el of btns) {
+          if (String(el.textContent || '').trim() === targetPage) {
+            const cls = String(el.className || '').toLowerCase();
+            if (el.disabled || cls.includes('disabled') || cls.includes('current') || cls.includes('active')) continue;
+            el.scrollIntoView({ block: 'center' });
+            el.click();
+            return true;
+          }
+        }
+      }
+      return false;
+    }, nextNumStr);
+    if (clickedNum) return true;
+  } catch (_) {}
+
+  return false;
+}
+
+async function scanSingle1688ShopList(page, shopUrl, limitPerShop, options = {}) {
   const offerlistUrl = build1688OfferlistUrl(shopUrl);
   if (!offerlistUrl) throw new Error(`Link shop 1688 không hợp lệ: ${shopUrl}`);
 
-  const collectedById = new Map();
+  const exclusionSet = options && options.exclusionSet ? options.exclusionSet : null;
+  const maxPagesPerShop = Math.min(20, Math.max(1, Math.floor(Number(options && options.maxPagesPerShop) || MOCHI_MAX_PAGES_PER_SHOP)));
+  const returnMeta = Boolean(options && options.returnMeta);
+
+  let pageOfferBuffer = new Map();
+  let detectedShopName = '';
   const onResponse = async (res) => {
     const u = res.url();
     if (!/moduleasyncservice/i.test(u) || res.status() !== 200) return;
@@ -1183,153 +1405,402 @@ async function scanSingle1688ShopList(page, shopUrl, limitPerShop) {
       const parsed = JSON.parse(jsonStr);
       const list = parseOfferListFromModulePayload(parsed);
       for (const item of list) {
-        if (!collectedById.has(item.offerId)) {
-          collectedById.set(item.offerId, item);
+        if (!pageOfferBuffer.has(item.offerId)) {
+          pageOfferBuffer.set(item.offerId, item);
         }
       }
     } catch (_) {}
   };
 
   page.on('response', onResponse);
+  let result;
   try {
-    await page.goto(offerlistUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await humanPause(3200, 4800);
-
-    const block1 = await detect1688Block(page);
-    if (block1.blocked) {
-      const err = new Error(block1.reason || '1688 yêu cầu xác minh captcha/đăng nhập.');
-      err.code = 'MOCHI_1688_CAPTCHA';
-      err.blockInfo = block1;
-      throw err;
-    }
-
-    // Cuon nhe tu nhien de trigger lazy-load neu trang chua nap du
-    await page.mouse.wheel(0, randomBetween(450, 750)).catch(() => {});
-    await humanPause(1400, 2400);
-
-    const block2 = await detect1688Block(page);
-    if (block2.blocked) {
-      const err = new Error(block2.reason || '1688 yêu cầu xác minh captcha/đăng nhập.');
-      err.code = 'MOCHI_1688_CAPTCHA';
-      err.blockInfo = block2;
-      throw err;
-    }
-
-    // Fallback: neu XHR khong bat duoc (vi du shop dang bo cuc cu co <a href="detail.1688.com/offer/...">)
-    if (collectedById.size === 0) {
-      const domOffers = await page
-        .evaluate(() => {
-          const clean = (s, max = 200) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
-          const links = Array.from(document.querySelectorAll('a[href*="detail.1688.com/offer/"], a[href*="/offer/"]'));
-          const seen = new Set();
-          const out = [];
-          for (const a of links) {
-            const href = a.href || a.getAttribute('href') || '';
-            const m = href.match(/offer\/(\d+)\.html/);
-            if (!m || seen.has(m[1])) continue;
-            seen.add(m[1]);
-            let card = a;
-            for (let up = 0; up < 5 && card.parentElement; up++) {
-              const txt = clean(card.innerText, 260);
-              if (card.querySelector('img') && /[¥￥]\s*\d/.test(txt) && txt.length > 8 && txt.length < 320) break;
-              card = card.parentElement;
-            }
-            const txt = clean(card.innerText, 260);
-            const priceMatch = txt.match(/[¥￥]\s*(\d+(?:\s*\.\s*\d{1,2})?)/);
-            const salesMatch = txt.match(/已售\s*([0-9.]+万?\+?)/);
-            const img = card.querySelector('img');
-            out.push({
-              offerId: m[1],
-              title: txt.replace(/[¥￥].*$/, '').trim(),
-              priceNdt: priceMatch ? parseFloat(priceMatch[1].replace(/\s+/g, '')) : 0,
-              salesText: salesMatch ? salesMatch[1] : '',
-              bookedCount: 0,
-              thirtySales: 0,
-              coverImages: img ? [img.getAttribute('src') || img.getAttribute('data-src') || ''] : [],
-              detailUrl: `https://detail.1688.com/offer/${m[1]}.html`
-            });
+    result = await collectPaginatedUniqueOffers({
+      limitPerShop,
+      maxPagesPerShop,
+      shouldStopFn: () => scanStopRequested,
+      isExcludedFn: exclusionSet ? (o) => isOfferExcluded(o, exclusionSet).excluded : null,
+      fetchPageOffers: async (pageNum) => {
+        pageOfferBuffer = new Map();
+        if (pageNum === 1) {
+          await page.goto(offerlistUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+          await humanPause(3000, 4600);
+          const rawTitle = await page.title().catch(() => '');
+          const cleanedName = String(rawTitle || '')
+            .replace(/[-–—|_\s]*(?:阿里巴巴|1688(?:\.com)?|首页|产品列表|全部商品|供应产品).*$/i, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 60);
+          if (cleanedName && !/^https?:\/\//i.test(cleanedName) && !/captcha|verify|验证|登录/i.test(cleanedName)) {
+            detectedShopName = cleanedName;
           }
-          return out;
-        })
-        .catch(() => []);
+        } else {
+          const clicked = await findAndClick1688NextPage(page, pageNum - 1);
+          if (!clicked) {
+            return { offers: [], hasNextPage: false };
+          }
+          await humanPause(2600, 4200);
+        }
 
-      for (const item of domOffers) {
-        item.coverImages = (item.coverImages || []).map((u) => normalize1688ImageUrl(u, true)).filter(Boolean);
-        if (!collectedById.has(item.offerId)) collectedById.set(item.offerId, item);
+        const block1 = await detect1688Block(page);
+        if (block1.blocked) {
+          const err = new Error(block1.reason || '1688 yêu cầu xác minh captcha/đăng nhập.');
+          err.code = 'MOCHI_1688_CAPTCHA';
+          err.blockInfo = block1;
+          throw err;
+        }
+
+        // Cuon nhe tu nhien de trigger lazy-load
+        await page.mouse.wheel(0, randomBetween(450, 750)).catch(() => {});
+        await humanPause(1200, 2000);
+
+        const block2 = await detect1688Block(page);
+        if (block2.blocked) {
+          const err = new Error(block2.reason || '1688 yêu cầu xác minh captcha/đăng nhập.');
+          err.code = 'MOCHI_1688_CAPTCHA';
+          err.blockInfo = block2;
+          throw err;
+        }
+
+        if (pageOfferBuffer.size === 0) {
+          const domOffers = await extractDomOffersFromShopPage(page);
+          for (const item of domOffers) {
+            if (!pageOfferBuffer.has(item.offerId)) pageOfferBuffer.set(item.offerId, item);
+          }
+        }
+
+        const offers = Array.from(pageOfferBuffer.values());
+        if (typeof options.onPageProgress === 'function') {
+          options.onPageProgress({ pageNum, pageOfferCount: offers.length });
+        }
+        return { offers, hasNextPage: offers.length > 0 };
       }
-    }
+    });
   } finally {
     page.off('response', onResponse);
   }
 
-  return Array.from(collectedById.values()).slice(0, limitPerShop);
+  if (returnMeta) {
+    return { ...result, shopName: detectedShopName };
+  }
+  return result.newOffers;
 }
 
-async function score1688OffersWithGemini(offers, criteria, apiKey, topCount = 2, contextLabel = '') {
-  if (!offers.length) return { picks: [], modelUsed: '' };
-  const safeTop = Math.min(Math.max(1, Number(topCount) || 2), Math.min(3, offers.length));
+const MOCHI_AI_MIN_PASS_SCORE = 70;
 
-  const compact = offers.map((o, i) => ({
-    idx: i + 1,
-    id: o.offerId,
-    title: o.title,
-    priceNdt: o.priceNdt,
-    sales: o.salesText || String(o.bookedCount || 0),
-    sales30d: o.thirtySales || 0
-  }));
+function filterScoredOffersByCriteria(offers = [], aiData = null, topCount = 2, minScore = MOCHI_AI_MIN_PASS_SCORE) {
+  const list = Array.isArray(offers) ? offers : [];
+  if (!list.length) {
+    return { picks: [], rejectedCount: 0, rejectedDetails: [] };
+  }
+  const safeTop = Math.min(Math.max(1, Number(topCount) || 2), Math.min(20, list.length));
+  const safeMinScore = Number.isFinite(Number(minScore)) ? Number(minScore) : MOCHI_AI_MIN_PASS_SCORE;
 
-  const criteriaText = String(criteria || '').trim() ||
-    'Thời trang trẻ em đẹp, dễ mặc, bán chạy, giá sỉ hợp lý cho mẹ order trong Group Mochi';
-
-  const promptText = [
-    'Bạn là chuyên gia chọn nguồn hàng 1688 cho shop thời trang trẻ em "Mochi" tại Việt Nam.',
-    `Tiêu chí lọc của người dùng: "${criteriaText}"`,
-    `Hãy đánh giá danh sách ${compact.length} sản phẩm 1688 dưới đây và CHỌN RA ĐÚNG ${safeTop} sản phẩm phù hợp nhất (ưu tiên khớp tiêu chí, bán chạy, dễ bán).`,
-    'Chỉ trả về JSON hợp lệ đúng định dạng:',
-    '{"picks":[{"id":"offerId","score":92,"isFullSet":false,"reason":"Lý do ngắn gọn tiếng Việt <= 18 từ"}]}',
-    '- isFullSet: true nếu sản phẩm bán nguyên bộ/set nhiều món (vd 套装, 两件套, 三件套...), false nếu bán lẻ 1 món.',
-    'Quy tắc:',
-    '- id PHẢI khớp chính xác trường "id" trong danh sách đầu vào.',
-    '- Sắp xếp picks theo score giảm dần (thang điểm 0-100).',
-    'Danh sách sản phẩm:',
-    JSON.stringify(compact)
-  ].join('\n');
-
-  const { data, modelUsed } = await callGeminiJsonWithFallback(apiKey, promptText, null, 0.2, contextLabel);
-  const rawPicks = Array.isArray(data && data.picks) ? data.picks : [];
-  const byId = new Map(offers.map((o) => [o.offerId, o]));
-  const picked = [];
-  const usedIds = new Set();
-
-  for (const p of rawPicks) {
-    const id = String(p && p.id ? p.id : '').trim();
-    if (!id || usedIds.has(id) || !byId.has(id)) continue;
-    usedIds.add(id);
-    picked.push({
-      offer: byId.get(id),
-      score: Number.isFinite(Number(p.score)) ? Number(p.score) : 80,
-      isFullSet: typeof p.isFullSet === 'boolean' ? p.isFullSet : null,
-      reason: String(p.reason || '').trim()
-    });
-    if (picked.length >= safeTop) break;
+  if (!aiData || typeof aiData !== 'object') {
+    return { picks: [], rejectedCount: list.length, rejectedDetails: [] };
   }
 
-  // Fallback neu AI tra thieu id hop le: bo sung theo luot ban cao nhat
-  if (picked.length < safeTop) {
-    const remaining = offers
-      .filter((o) => !usedIds.has(o.offerId))
-      .sort((a, b) => (b.thirtySales || b.bookedCount || 0) - (a.thirtySales || a.bookedCount || 0));
-    for (const o of remaining) {
-      picked.push({
-        offer: o,
-        score: 75,
-        reason: 'Sản phẩm bán chạy nổi bật trong shop'
+  const rawPicks = Array.isArray(aiData.picks)
+    ? aiData.picks
+    : Array.isArray(aiData.items)
+    ? aiData.items
+    : [];
+  const byId = new Map(list.map((o) => [String(o.offerId), o]));
+  const passedCandidates = [];
+  const rejectedDetails = [];
+  const seenIds = new Set();
+
+  for (const p of rawPicks) {
+    if (!p || typeof p !== 'object') continue;
+    const id = String(p.id || '').trim();
+    if (!id || seenIds.has(id) || !byId.has(id)) continue;
+    seenIds.add(id);
+
+    const hasScore = p.score !== undefined && p.score !== null && p.score !== '';
+    const scoreNum = hasScore ? Number(p.score) : NaN;
+    const passFlag = p.passCriteria === true;
+    const reason = String(p.reason || '').trim();
+
+    // Cong chan cung: BAT BUOC passCriteria === true VA score hop le >= 70 (khong fallback 75, khong nhat bai rot)
+    if (!passFlag || !Number.isFinite(scoreNum) || scoreNum < safeMinScore) {
+      const offerObj = byId.get(id);
+      rejectedDetails.push({
+        id,
+        title: offerObj ? String(offerObj.title || '').trim() : '',
+        passCriteria: passFlag,
+        score: Number.isFinite(scoreNum) ? scoreNum : null,
+        reason
       });
-      if (picked.length >= safeTop) break;
+      continue;
+    }
+
+    passedCandidates.push({
+      offer: byId.get(id),
+      passCriteria: true,
+      score: scoreNum,
+      isFullSet: typeof p.isFullSet === 'boolean' ? p.isFullSet : null,
+      reason
+    });
+  }
+
+  passedCandidates.sort((a, b) => b.score - a.score);
+  const picks = passedCandidates.slice(0, safeTop);
+  const rejectedCount = Math.max(0, list.length - picks.length);
+
+  return { picks, rejectedCount, rejectedDetails };
+}
+
+const MOCHI_AI_SCORE_BATCH_SIZE = 5;
+
+async function downloadOfferThumbnailForScore(ctx, offer) {
+  const candidates = [];
+  if (offer && offer.thumbUrl) candidates.push(String(offer.thumbUrl).trim());
+  if (offer && Array.isArray(offer.coverImages) && offer.coverImages[0]) {
+    candidates.push(String(offer.coverImages[0]).trim());
+  }
+  const uniqUrls = Array.from(new Set(candidates.filter((u) => /^https?:\/\//i.test(u))));
+  const MAX_THUMB_BYTES = 1500 * 1024;
+
+  for (const u of uniqUrls) {
+    try {
+      if (ctx && ctx.request && typeof ctx.request.get === 'function') {
+        const resp = await ctx.request.get(u, {
+          timeout: 12000,
+          headers: { Referer: 'https://detail.1688.com/' }
+        });
+        if (!resp.ok()) continue;
+        const ct = String(resp.headers()['content-type'] || '').toLowerCase();
+        if (ct && !ct.includes('image') && !ct.includes('octet-stream')) continue;
+        const buf = await resp.body();
+        if (buf && buf.length >= 1500 && buf.length <= MAX_THUMB_BYTES) {
+          return { mimeType: ct.split(';')[0] || 'image/jpeg', data: buf.toString('base64') };
+        }
+      } else {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        try {
+          const resp = await fetch(u, {
+            signal: controller.signal,
+            headers: { Referer: 'https://detail.1688.com/' }
+          });
+          if (!resp.ok) continue;
+          const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+          if (ct && !ct.includes('image') && !ct.includes('octet-stream')) continue;
+          const buf = Buffer.from(await resp.arrayBuffer());
+          if (buf && buf.length >= 1500 && buf.length <= MAX_THUMB_BYTES) {
+            return { mimeType: ct.split(';')[0] || 'image/jpeg', data: buf.toString('base64') };
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+function formatRejectedOfferLogLines(shopNumber, rejectedDetails = [], maxLines = 20) {
+  const list = Array.isArray(rejectedDetails) ? rejectedDetails : [];
+  const cap = Math.max(1, Number(maxLines) || 20);
+  const lines = [];
+  for (const item of list.slice(0, cap)) {
+    const id = String((item && item.id) || '').trim() || '?';
+    const passVal = item && item.passCriteria === true ? 'true' : 'false';
+    const scoreVal = item && item.score !== null && item.score !== undefined ? String(item.score) : 'null';
+    const shortTitle = String((item && item.title) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const shortReason = String((item && item.reason) || 'Không đạt tiêu chí / không được AI chọn').replace(/\s+/g, ' ').trim().slice(0, 120);
+    lines.push(
+      `[mochi:ai-reject] Shop ${shopNumber} | id=${id} | pass=${passVal} | score=${scoreVal} | title="${shortTitle}" | reason="${shortReason}"`
+    );
+  }
+  if (list.length > cap) {
+    lines.push(`[mochi:ai-reject] Shop ${shopNumber} | ... và ${list.length - cap} mẫu bị loại khác`);
+  }
+  return lines;
+}
+
+async function score1688OffersWithGemini(offers, criteria, apiKey, topCount = 2, contextLabel = '', options = {}) {
+  if (!Array.isArray(offers) || !offers.length) {
+    return { picks: [], modelUsed: '', rejectedCount: 0, rejectedDetails: [], batchesRun: 0, error: '' };
+  }
+  const safeTop = Math.min(Math.max(1, Number(topCount) || 2), Math.min(20, offers.length));
+  const enableEarlyStop = options.earlyStop !== false && Number(topCount) > 0;
+  const shopTag = options.shopIndex ? `Shop ${options.shopIndex}: ` : '';
+  const batchSize = Math.min(8, Math.max(1, Math.floor(Number(options.batchSize) || MOCHI_AI_SCORE_BATCH_SIZE)));
+
+  const userCriteria =
+    String(criteria || '').trim() ||
+    'Sản phẩm đẹp, dễ bán, bán chạy, giá sỉ hợp lý cho khách order trong Group Mochi';
+
+  const batches = [];
+  for (let i = 0; i < offers.length; i += batchSize) {
+    batches.push(offers.slice(i, i + batchSize));
+  }
+
+  const allPassedById = new Map();
+  const allRejectedDetails = [];
+  const batchErrors = [];
+  let lastModelUsed = '';
+  let batchesRun = 0;
+  let earlyStopped = false;
+
+  for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+    if (scanStopRequested) break;
+    const batch = batches[bIdx];
+    batchesRun += 1;
+
+    const compact = batch.map((o, i) => {
+      const rawTitle = String(o.rawTitle || o.originalTitle || o.cnTitle || '').trim();
+      return {
+        idx: i + 1,
+        id: o.offerId,
+        title: o.title,
+        ...(rawTitle && rawTitle !== o.title ? { rawTitle } : {}),
+        priceNdt: o.priceNdt,
+        sales: o.salesText || String(o.bookedCount || 0),
+        sales30d: o.thirtySales || 0
+      };
+    });
+
+    // Tai anh bia thumbnail cho tung mau trong batch (loi anh nao bo qua rieng anh do, giu nguyen text)
+    const mediaParts = [];
+    const thumbFn =
+      typeof options.thumbDownloader === 'function'
+        ? options.thumbDownloader
+        : options.ctx
+        ? (o) => downloadOfferThumbnailForScore(options.ctx, o)
+        : null;
+    if (thumbFn) {
+      const downloaded = await Promise.all(
+        batch.map((o) =>
+          Promise.resolve()
+            .then(() => thumbFn(o))
+            .catch(() => null)
+        )
+      );
+      for (let i = 0; i < batch.length; i++) {
+        const img = downloaded[i];
+        if (img && img.data) {
+          mediaParts.push({
+            text: `Ảnh #${i + 1} tương ứng sản phẩm #${i + 1} (id: ${batch[i].offerId}):`
+          });
+          mediaParts.push({
+            inlineData: {
+              mimeType: img.mimeType || 'image/jpeg',
+              data: img.data
+            }
+          });
+        }
+      }
+    }
+
+    const hasImagesHint = mediaParts.length > 0
+      ? 'Mỗi sản phẩm có kèm ảnh bìa được đánh số tương ứng ("Ảnh #1" khớp sản phẩm idx=1, "Ảnh #2" khớp idx=2...). Hãy QUAN SÁT TRỰC TIẾP ẢNH kết hợp tiêu đề gốc/hiển thị để đánh giá chính xác.'
+      : 'Đối chiếu cả tiêu đề hiển thị "title" lẫn tiêu đề gốc "rawTitle" (nếu có) để đánh giá.';
+
+    const promptText = [
+      'Bạn là chuyên gia kiểm duyệt và chọn nguồn hàng 1688 cho shop "Mochi" tại Việt Nam.',
+      'LUẬT BẮT BUỘC — TIÊU CHÍ SẢN PHẨM DO NGƯỜI DÙNG QUY ĐỊNH (đọc kỹ toàn bộ yêu cầu PHẢI CÓ và LOẠI TRỪ dưới đây):',
+      '"""',
+      userCriteria,
+      '"""',
+      '',
+      `Hãy kiểm tra ĐẦY ĐỦ TỪNG sản phẩm trong danh sách ${compact.length} sản phẩm 1688 bên dưới. ${hasImagesHint}`,
+      'Chỉ trả về DUY NHẤT JSON hợp lệ đúng định dạng (trả kết quả cho TẤT CẢ sản phẩm trong danh sách để ghi nhận rõ lý do đạt hoặc loại):',
+      '{"picks":[{"id":"offerId","passCriteria":true,"score":88,"isFullSet":false,"reason":"Lý do ngắn gọn bằng tiếng Việt theo đúng tiêu chí"}]}',
+      'Quy tắc bắt buộc:',
+      '- id PHẢI khớp chính xác trường "id" trong danh sách đầu vào.',
+      '- passCriteria: boolean bắt buộc (true hoặc false).',
+      '- Nếu sản phẩm vi phạm BẤT KỲ mục LOẠI TRỪ nào hoặc KHÔNG đáp ứng yêu cầu PHẢI CÓ trong tiêu chí của người dùng -> BẮT BUỘC đặt "passCriteria": false và "score" < 50.',
+      '- CHỈ đặt "passCriteria": true và "score" >= 70 cho sản phẩm thực sự đạt đầy đủ tiêu chí người dùng.',
+      '- KHÔNG cố chọn sản phẩm không đạt để lấp số lượng. Nếu không có sản phẩm nào đạt, đặt passCriteria: false cho tất cả.',
+      '- isFullSet: true nếu sản phẩm bán nguyên bộ/set nhiều món (vd 套装, 两件套, 三件套...), false nếu bán lẻ 1 món.',
+      'Danh sách sản phẩm:',
+      JSON.stringify(compact)
+    ].join('\n');
+
+    const batchLabel =
+      batches.length > 1
+        ? `${contextLabel || 'Chấm điểm AI'} (lô ${bIdx + 1}/${batches.length})`
+        : contextLabel;
+
+    try {
+      const res =
+        typeof options.geminiCaller === 'function'
+          ? await options.geminiCaller(promptText, mediaParts, bIdx)
+          : await callGeminiJsonWithFallback(apiKey, promptText, mediaParts.length ? mediaParts : null, 0.2, batchLabel);
+      const data = res && res.data !== undefined ? res.data : res;
+      if (res && res.modelUsed) lastModelUsed = res.modelUsed;
+      const filtered = filterScoredOffersByCriteria(batch, data, batch.length, MOCHI_AI_MIN_PASS_SCORE);
+      for (const pk of filtered.picks) {
+        if (!allPassedById.has(pk.offer.offerId)) {
+          allPassedById.set(pk.offer.offerId, pk);
+        }
+      }
+      const seenRejectedIds = new Set(filtered.rejectedDetails.map((r) => r.id));
+      for (const r of filtered.rejectedDetails) {
+        allRejectedDetails.push(r);
+      }
+      // Ghi nhan cac mau trong batch khong co trong picks lan rejectedDetails (AI bo qua khong tra ve)
+      for (const o of batch) {
+        if (!allPassedById.has(o.offerId) && !seenRejectedIds.has(o.offerId)) {
+          allRejectedDetails.push({
+            id: o.offerId,
+            title: String(o.title || '').trim(),
+            passCriteria: false,
+            score: null,
+            reason: 'AI không chọn / không trả về trong danh sách đạt'
+          });
+        }
+      }
+
+      // Co che dung som (Early Stop): da gom du so mau dat chuan >= safeTop thi ngung cham cac lo con lai
+      if (enableEarlyStop && allPassedById.size >= safeTop && bIdx + 1 < batches.length) {
+        earlyStopped = true;
+        const earlyMsg = `${shopTag}đã đủ ${allPassedById.size}/${safeTop} mẫu đạt chuẩn tại lô ${bIdx + 1}/${batches.length} — dừng sớm để tiết kiệm token Gemini`;
+        console.log(`[mochi:ai-score] ${earlyMsg}`);
+        if (typeof options.onEarlyStop === 'function') {
+          options.onEarlyStop({
+            passedCount: allPassedById.size,
+            targetCount: safeTop,
+            batchIndex: bIdx + 1,
+            totalBatches: batches.length,
+            message: earlyMsg
+          });
+        }
+        break;
+      }
+    } catch (err) {
+      const shortErr = String((err && err.message) || err || 'AI_SCORE_ERROR').slice(0, 160);
+      batchErrors.push(`Lô ${bIdx + 1}: ${shortErr}`);
+      console.warn(`[mochi:ai-score] Loi goi Gemini / parse JSON lo ${bIdx + 1}/${batches.length} -> bo qua (khong fallback 75 diem):`, shortErr);
+      for (const o of batch) {
+        allRejectedDetails.push({
+          id: o.offerId,
+          title: String(o.title || '').trim(),
+          passCriteria: false,
+          score: null,
+          reason: `Lỗi AI: ${shortErr}`
+        });
+      }
     }
   }
 
-  return { picks: picked, modelUsed };
+  const picks = Array.from(allPassedById.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, safeTop);
+  const rejectedCount = Math.max(0, offers.length - picks.length);
+
+  return {
+    picks,
+    modelUsed: lastModelUsed,
+    rejectedCount,
+    rejectedDetails: allRejectedDetails,
+    batchesRun,
+    totalBatches: batches.length,
+    earlyStopped,
+    error: batchErrors.join('; ')
+  };
 }
 
 function formatNormalizedSizes(rawSizeList) {
@@ -1425,40 +1896,112 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isDecoyOrAccessoryName(variantName = '') {
+  const raw = String(variantName || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return false;
+  return (
+    /袜子?|中筒袜|长筒袜|连裤袜|发卡|发夹|发带|发箍|头绳|头饰|胸针|配饰|腰带|皮带|小包|挎包|斜挎包|挂件|挂饰|单帽|帽子|围巾|补差价|差价|运费|邮费|补拍|定金|押金|拍前联系|联系客服|专拍链接|赠品/i.test(
+      raw
+    ) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:tất|vớ|kẹp\s*tóc|băng\s*đô|cài\s*tóc|dây\s*lưng|thắt\s*lưng|túi\s*nhỏ|phụ\s*kiện|phí\s*ship|bù\s*ship|đặt\s*cọc|socks?|hair\s*(?:clip|pin|band|tie)|headband|belt|pouch|brooch|accessory|accessories|shipping\s*fee|deposit)(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    )
+  );
+}
+
 function classify1688SplitPiece(variantName = '') {
   const raw = String(variantName || '').replace(/\s+/g, ' ').trim();
   if (!raw) return { category: 'OTHER', label: '' };
 
-  const hasTopKw =
-    /上衣|马甲|背心|外套|毛衣|针织衫|卫衣|衬衫|衬衣|T恤|开衫|夹克|打底衫|棉服|羽绒服|风衣|大衣|罩衫|毛织衫/i.test(raw) ||
-    /(?:^|[\s\-\/,+（(【\[])(?:áo|gile|ghi[\s-]?lê|khoác|cardigan|hoodie|vest|top|shirt|sweater|jacket|coat|blouse)(?=$|[\s\-\/,+）)】\]])/iu.test(raw) ||
+  const hasVestKw =
+    /马甲|背心|坎肩/i.test(raw) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:áo\s*gile|gile|ghi[\s-]?lê|vest|gilet|waistcoat)(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    );
+  const hasOuterKw =
+    /外套|夹克|大衣|风衣|棉服|羽绒服|羊羔毛|开衫/i.test(raw) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:áo\s*khoác|khoác|jacket|coat|outerwear|cardigan|fleece\s*(?:jacket|coat))(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    );
+  const hasInnerTopKw =
+    /打底衫|打底衣|内搭|保暖内衣|打底上衣|高领打底|秋衣/i.test(raw) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:áo\s*(?:mặc\s*)?trong|áo\s*giữ\s*nhiệt|áo\s*lót|inner(?:\s*(?:top|shirt|wear))?|base\s*(?:layer|shirt|top)|bottoming(?:\s*shirt)?|undershirt|thermal(?:\s*(?:top|shirt))?)(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    );
+  const hasSweaterKw =
+    /毛衣|针织衫|毛织衫|打底毛衣/i.test(raw) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:áo\s*len|sweater|knitwear|pullover)(?=$|[\s\-\/,+）)】\]])/iu.test(raw) ||
     /(?:^|[\s\-\/,+（(【\[])len(?=$|[\s\-\/,+）)】\]])/iu.test(raw);
+  const hasTopKw =
+    hasVestKw ||
+    hasOuterKw ||
+    hasInnerTopKw ||
+    hasSweaterKw ||
+    /上衣|卫衣|衬衫|衬衣|T恤|罩衫/i.test(raw) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:áo|sweatshirt|hoodie|top|shirt|blouse|tee|t[\s-]?shirt)(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    );
   const hasPantsKw =
-    /喇叭裤|阔腿裤|牛仔裤|休闲裤|卫裤|打底裤|工装裤|运动裤|背带裤|哈伦裤|西装裤|短裤|长裤|五分裤|七分裤|九分裤|裤子|裤/i.test(raw) ||
-    /(?:^|[\s\-\/,+（(【\[])(?:quần|pants|trousers|jeans|leggings|shorts)(?=$|[\s\-\/,+）)】\]])/iu.test(raw);
+    /喇叭裤|阔腿裤|牛仔裤|休闲裤|卫裤|打底裤|工装裤|运动裤|背带裤|哈伦裤|西装裤|短裤|长裤|五分裤|七分裤|九分裤|裤子|裤/i.test(
+      raw
+    ) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:quần|sweatpants|flared\s*pants|wide[\s-]?leg\s*pants|pants|trousers|jeans|leggings|shorts)(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    );
   const hasSkirtKw =
     /半身裙|百褶裙|连衣裙|背带裙|蛋糕裙|纱裙|短裙|长裙|裙子|裙/i.test(raw) ||
-    /(?:^|[\s\-\/,+（(【\[])(?:chân\s*váy|váy|skirt|dress)(?=$|[\s\-\/,+）)】\]])/iu.test(raw);
+    /(?:^|[\s\-\/,+（(【\[])(?:chân\s*váy|váy|pleated\s*skirt|suspender\s*skirt|princess\s*dress|skirt|dress)(?=$|[\s\-\/,+）)】\]])/iu.test(
+      raw
+    );
+  const hasRomperKw =
+    /哈衣|爬服|连体衣|背带裤/i.test(raw) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:yếm|body\s*suit|bodysuit|romper|jumpsuit|overalls)(?=$|[\s\-\/,+）)】\]])/iu.test(raw);
 
   // 1. Nhan dien rieng nhom Ca bo san (FULLSET) de khong ghep nham vao nhom mon le
   const hasExplicitFullsetKw =
     /套装|两件套|二件套|三件套|四件套|五件套|[2-5]件套|全套|套组|整套|一套|上下装|full\s*set|cả\s*bộ|cả\s*set|nguyên\s*bộ|nguyên\s*set|set\s*bộ|bộ\s*đồ|set\s*[2-5]\s*món|bộ\s*[2-5]\s*món|two[\s-]?piece|2[\s-]?piece|3[\s-]?piece/i.test(
       raw
-    );
+    ) ||
+    /(?:^|[\s\-\/,+（(【\[])(?:set|suit|outfit)(?=$|[\s\-\/,+）)】\]])/iu.test(raw);
   const hasComboJoiner = /[+＋&]|配|加|kèm|(?:^|\s)và(?:$|\s)/iu.test(raw);
-  if (hasExplicitFullsetKw || (hasComboJoiner && hasTopKw && (hasPantsKw || hasSkirtKw))) {
+  if (
+    hasExplicitFullsetKw ||
+    (hasComboJoiner &&
+      ((hasTopKw && (hasPantsKw || hasSkirtKw || hasRomperKw)) ||
+        ((hasOuterKw || hasVestKw) && (hasSweaterKw || hasInnerTopKw))))
+  ) {
     return { category: 'FULLSET', label: 'Fullset' };
   }
 
-  // 2. Uu tien Vay / Quan truoc Ao de tranh nham "针织半身裙", "Quần len", "毛衣裙" sang nhom Ao
+  // 2. Phu kien / bien the moi (tat, kep toc, tui nho, phi ship bu...)
+  if (isDecoyOrAccessoryName(raw) && !hasTopKw && !hasPantsKw && !hasSkirtKw && !hasRomperKw) {
+    return { category: 'DECOY', label: 'Phụ kiện' };
+  }
+
+  // 3. Uu tien Vay / Quan / Yem truoc Ao de tranh nham "针织半身裙", "Quần len", "毛衣裙" sang nhom Ao
   if (hasSkirtKw && !hasPantsKw) {
     return { category: 'SKIRT', label: 'Váy' };
+  }
+  if (hasRomperKw && !hasSkirtKw) {
+    return { category: 'ROMPER', label: 'Yếm' };
   }
   if (hasPantsKw) {
     return { category: 'PANTS', label: 'Quần' };
   }
   if (hasSkirtKw) {
     return { category: 'SKIRT', label: 'Váy' };
+  }
+  if (hasVestKw) {
+    return { category: 'VEST', label: 'Áo gile' };
+  }
+  if (hasOuterKw) {
+    return { category: 'OUTERWEAR', label: 'Áo khoác' };
+  }
+  if (hasInnerTopKw) {
+    return { category: 'INNER_TOP', label: 'Áo trong' };
+  }
+  if (hasSweaterKw) {
+    return { category: 'SWEATER_INNER', label: 'Áo len' };
   }
   if (hasTopKw) {
     return { category: 'TOP', label: 'Áo' };
@@ -1497,10 +2040,12 @@ function pickMainGroupInSplitCategory(groups = []) {
   const repGroup = bestCluster.groups
     .slice()
     .sort((a, b) => b.skuCount - a.skuCount)[0];
-  const matchingItems = (repGroup.items || [])
+  const itemsList = Array.isArray(repGroup.items) ? repGroup.items : [];
+  const matchingItems = itemsList
     .filter((it) => Math.abs(it.price - bestCluster.price) <= 0.01)
     .sort((a, b) => (b.canBookCount || 0) - (a.canBookCount || 0));
-  const representativeVariant = matchingItems[0] || (repGroup.items && repGroup.items[0]) || null;
+  const representativeVariant =
+    matchingItems[0] || repGroup.representativeVariant || itemsList[0] || null;
 
   return {
     price: Number(bestCluster.price.toFixed(2)),
@@ -1510,11 +2055,10 @@ function pickMainGroupInSplitCategory(groups = []) {
   };
 }
 
-function detect1688SplitSetFromGroups(colorGroups = []) {
-  const topGroups = [];
-  const pantsGroups = [];
-  const skirtGroups = [];
+function detect1688SplitSetFromGroups(colorGroups = [], costOptions = {}) {
+  const categoryBuckets = new Map();
   const fullsetGroups = [];
+  const decoyGroups = [];
 
   for (const g of colorGroups || []) {
     const cls = classify1688SplitPiece(g.color);
@@ -1522,71 +2066,61 @@ function detect1688SplitSetFromGroups(colorGroups = []) {
       fullsetGroups.push({ color: g.color, price: g.repPrice, skuCount: g.skuCount });
       continue;
     }
-    if (!(g.repPrice >= 10)) continue;
-    if (cls.category === 'TOP') topGroups.push(g);
-    else if (cls.category === 'PANTS') pantsGroups.push(g);
-    else if (cls.category === 'SKIRT') skirtGroups.push(g);
-  }
-
-  if (topGroups.length < 1 || (pantsGroups.length < 1 && skirtGroups.length < 1)) {
-    return { enabled: false, items: [], splitPricing: null, fullsetGroups };
-  }
-
-  let bottomCategory = 'PANTS';
-  let bottomLabel = 'Quần';
-  let chosenBottomGroups = pantsGroups;
-
-  if (skirtGroups.length > 0 && pantsGroups.length === 0) {
-    bottomCategory = 'SKIRT';
-    bottomLabel = 'Váy';
-    chosenBottomGroups = skirtGroups;
-  } else if (skirtGroups.length > 0 && pantsGroups.length > 0) {
-    const pantsSku = pantsGroups.reduce((s, g) => s + g.skuCount, 0);
-    const skirtSku = skirtGroups.reduce((s, g) => s + g.skuCount, 0);
-    if (skirtGroups.length > pantsGroups.length || (skirtGroups.length === pantsGroups.length && skirtSku > pantsSku)) {
-      bottomCategory = 'SKIRT';
-      bottomLabel = 'Váy';
-      chosenBottomGroups = skirtGroups;
+    if (cls.category === 'DECOY') {
+      decoyGroups.push({ color: g.color, price: g.repPrice, skuCount: g.skuCount });
+      continue;
     }
-  }
-
-  const bottomPick = pickMainGroupInSplitCategory(chosenBottomGroups);
-  const topPick = pickMainGroupInSplitCategory(topGroups);
-  if (!bottomPick || !topPick || !(bottomPick.price >= 10) || !(topPick.price >= 10)) {
-    return { enabled: false, items: [], splitPricing: null, fullsetGroups };
-  }
-
-  const items = [
-    {
-      category: bottomCategory,
-      label: bottomLabel,
-      variantName: bottomPick.group.color,
-      baseNdt: bottomPick.price,
-      skuCount: bottomPick.skuCount,
-      variantIndex: bottomPick.representativeVariant ? bottomPick.representativeVariant.variantIndex : null,
-      variant: bottomPick.representativeVariant || null
-    },
-    {
-      category: 'TOP',
-      label: 'Áo',
-      variantName: topPick.group.color,
-      baseNdt: topPick.price,
-      skuCount: topPick.skuCount,
-      variantIndex: topPick.representativeVariant ? topPick.representativeVariant.variantIndex : null,
-      variant: topPick.representativeVariant || null
+    if (cls.category === 'OTHER' || !(g.repPrice >= 8)) continue;
+    if (!categoryBuckets.has(cls.category)) {
+      categoryBuckets.set(cls.category, { category: cls.category, label: cls.label, groups: [] });
     }
-  ];
+    categoryBuckets.get(cls.category).groups.push(g);
+  }
 
-  const splitPricing = calculateMochiSplitPricing(items, { ship1688Ndt: 0, fullsetDiscountVnd: 10000 });
+  // Ho tro moi to hop >= 2 nhom mon chinh khac nhau (Ao khoac + Ao len, Ao + Quan, Ao + Vay, Yem + Ao len...)
+  const validBuckets = Array.from(categoryBuckets.values()).filter((b) => b.groups.length > 0);
+  if (validBuckets.length < 2) {
+    return { enabled: false, items: [], splitPricing: null, fullsetGroups, decoyGroups };
+  }
+
+  const items = [];
+  for (const bucket of validBuckets) {
+    const pick = pickMainGroupInSplitCategory(bucket.groups);
+    if (!pick || !(pick.price >= 8)) continue;
+    items.push({
+      category: bucket.category,
+      label: bucket.label,
+      variantName: pick.group.color,
+      baseNdt: pick.price,
+      skuCount: pick.skuCount,
+      variantIndex: pick.representativeVariant ? pick.representativeVariant.variantIndex : pick.group.variantIndex,
+      variant: pick.representativeVariant || null
+    });
+  }
+
+  if (items.length < 2) {
+    return { enabled: false, items: [], splitPricing: null, fullsetGroups, decoyGroups };
+  }
+
+  const splitPricing = calculateMochiSplitPricing(items, {
+    ship1688Ndt: 0,
+    fullsetDiscountVnd: 10000,
+    ...costOptions
+  });
+  const totalCny = Number(items.reduce((s, it) => s + Number(it.baseNdt || 0), 0).toFixed(2));
   return {
     enabled: Boolean(splitPricing && splitPricing.enabled),
+    is_multi_piece_set: Boolean(splitPricing && splitPricing.enabled),
+    piece_count: items.length,
+    total_cny: totalCny,
     items,
     splitPricing,
-    fullsetGroups
+    fullsetGroups,
+    decoyGroups
   };
 }
 
-function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBounds = {}) {
+function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBounds = {}, costOptions = {}) {
   const safeFallback =
     Number.isFinite(Number(fallbackPriceNdt)) && Number(fallbackPriceNdt) > 0
       ? Number(Number(fallbackPriceNdt).toFixed(2))
@@ -1608,6 +2142,7 @@ function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBo
         size,
         price: Number(price.toFixed(2)),
         canBookCount,
+        variantImageUrl: String((v && (v.variantImageUrl || v.imageUrl)) || '').trim(),
         specId: String((v && v.specId) || '').trim(),
         rawKey: String((v && v.rawKey) || '').trim()
       };
@@ -1634,6 +2169,8 @@ function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBo
       baitColors: [],
       baitGroups: [],
       mainGroups: [],
+      allGroups: [],
+      distinctPriceCount: 0,
       splitSet: { enabled: false, items: [], splitPricing: null, fullsetGroups: [] },
       splitPricing: null
     };
@@ -1672,18 +2209,39 @@ function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBo
         repPrice = pNum;
       }
     }
+    const repImg = items.find((it) => it.variantImageUrl)?.variantImageUrl || '';
+    const repIdxItem = items.find((it) => Number.isInteger(it.variantIndex));
+    const repVariant =
+      items
+        .filter((it) => Math.abs(it.price - repPrice) <= 0.01)
+        .sort((a, b) => (b.canBookCount || 0) - (a.canBookCount || 0))[0] ||
+      items[0] ||
+      null;
     colorGroups.push({
       color,
       repPrice: Number(repPrice.toFixed(2)),
       minPrice: Number(minP.toFixed(2)),
       maxPrice: Number(maxP.toFixed(2)),
       skuCount: items.length,
+      variantImageUrl: repImg,
+      variantIndex: repIdxItem ? repIdxItem.variantIndex : null,
+      representativeVariant: repVariant,
       items
     });
   }
 
+  const distinctPriceCount = new Set(colorGroups.map((g) => g.repPrice.toFixed(2))).size;
+  const allGroupsSummary = colorGroups.map((g) => ({
+    color: g.color,
+    repPrice: g.repPrice,
+    skuCount: g.skuCount,
+    variantImageUrl: g.variantImageUrl,
+    variantIndex: g.variantIndex,
+    representativeVariant: g.representativeVariant
+  }));
+
   // Kiem tra che do san pham ban tach mon (Ao + Quan / Ao + Vay) truoc bo loc bien the moi
-  const splitDetection = detect1688SplitSetFromGroups(colorGroups);
+  const splitDetection = detect1688SplitSetFromGroups(colorGroups, costOptions);
   if (splitDetection.enabled && splitDetection.splitPricing) {
     const preferredSplitItem = splitDetection.items
       .slice()
@@ -1692,25 +2250,33 @@ function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBo
     const mainPrice = Number(
       ((preferredSplitItem && preferredSplitItem.baseNdt) || splitDetection.items[0].baseNdt).toFixed(2)
     );
+    const decoyList = Array.isArray(splitDetection.decoyGroups) ? splitDetection.decoyGroups : [];
+    const skippedDecoys = decoyList.length
+      ? 'Đã bỏ qua phụ kiện/biến thể mồi: ' +
+        decoyList.map((g) => `${g.color} (${Number(g.price).toFixed(2)} NDT)`).join(', ')
+      : '';
     const priceNote =
       'Bán tách món: ' +
       splitDetection.items.map((it) => `${it.label} ${it.baseNdt.toFixed(2)} NDT`).join(' + ') +
-      ` → ${splitDetection.splitPricing.priceLine}`;
+      ` → ${splitDetection.splitPricing.itemsLine} | ${splitDetection.splitPricing.fullsetLine}`;
 
     return {
       mainPrice,
-      hasBait: false,
-      skippedBaitVariants: '',
+      listingType: 'SEPARATED_ITEMS',
+      hasBait: decoyList.length > 0,
+      skippedBaitVariants: skippedDecoys,
       priceNote,
       preferredVariant,
       mainColors: splitDetection.items.map((it) => it.variantName),
-      baitColors: [],
-      baitGroups: [],
+      baitColors: decoyList.map((g) => g.color),
+      baitGroups: decoyList,
       mainGroups: splitDetection.items.map((it) => ({
         color: it.variantName,
         price: it.baseNdt,
         skuCount: it.skuCount || 1
       })),
+      allGroups: allGroupsSummary,
+      distinctPriceCount,
       splitSet: splitDetection,
       splitPricing: splitDetection.splitPricing
     };
@@ -1738,6 +2304,12 @@ function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBo
   const modeCluster = clusters[0];
   const highestClusterPrice = Math.max(...clusters.map((c) => c.price));
   const baitSet = new Set();
+
+  // Luon loc bo truoc cac phu kien / bien the moi ro rang theo ten (tat, kep toc, phi ship bu...)
+  const explicitDecoys = colorGroups.filter((g) => classify1688SplitPiece(g.color).category === 'DECOY');
+  if (explicitDecoys.length > 0 && explicitDecoys.length < colorGroups.length) {
+    for (const g of explicitDecoys) baitSet.add(g.color);
+  }
 
   if (clusters.length >= 2) {
     // Quy tac 1: Co nhom gia chiem da so mau sac -> loai bo cac nhom thieu so gia re bat thuong (< 85% gia da so)
@@ -1836,12 +2408,634 @@ function analyze1688SkuVariants(rawVariants = [], fallbackPriceNdt = 0, headerBo
     baitColors: baitGroups.map((g) => g.color),
     baitGroups: baitGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
     mainGroups: mainGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+    allGroups: allGroupsSummary,
+    distinctPriceCount,
     splitSet: { enabled: false, items: [], splitPricing: null, fullsetGroups: splitDetection.fullsetGroups || [] },
     splitPricing: null
   };
 }
 
-async function scrape1688ProductDetail(page, offer) {
+function normalizeVariantLabelForMatch(raw = '') {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function findMatchingVariantGroup(allGroups = [], targetName = '') {
+  const target = normalizeVariantLabelForMatch(targetName);
+  if (!target || !Array.isArray(allGroups) || !allGroups.length) return null;
+  const exact = allGroups.find((g) => normalizeVariantLabelForMatch(g.color) === target);
+  if (exact) return exact;
+  return (
+    allGroups.find((g) => {
+      const gn = normalizeVariantLabelForMatch(g.color);
+      return gn && (gn.includes(target) || target.includes(gn));
+    }) || null
+  );
+}
+
+function normalizeViPieceLabel(rawLabel = '') {
+  const s = String(rawLabel || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  if (/full\s*set|cả\s*bộ|cả\s*set|nguyên\s*set|bộ\s*đồ/.test(low)) return 'Fullset';
+  if (/áo\s*gile|ao\s*gile|gile|ghi[\s-]?lê|vest|gilet|waistcoat|马甲|背心/.test(low)) return 'Áo gile';
+  if (/áo\s*khoác|ao\s*khoac|khoác|jacket|coat|outerwear|cardigan|外套|开衫/.test(low)) return 'Áo khoác';
+  if (/áo\s*(?:mặc\s*)?trong|ao\s*(?:mac\s*)?trong|áo\s*giữ\s*nhiệt|ao\s*giu\s*nhiet|áo\s*lót|ao\s*lot|inner[\s_-]?(?:top|shirt|wear)?|base[\s_-]?(?:layer|shirt|top)|bottoming|undershirt|thermal|打底衫|打底衣|内搭/.test(low)) return 'Áo trong';
+  if (/áo\s*len|ao\s*len|sweater|knitwear|pullover/.test(low)) return 'Áo len';
+  if (/áo\s*nỉ|ao\s*ni|sweatshirt|hoodie/.test(low)) return 'Áo nỉ';
+  if (/áo\s*sơ\s*mi|ao\s*so\s*mi|shirt|blouse/.test(low)) return 'Áo sơ mi';
+  if (/áo\s*thun|ao\s*thun|t[\s-]?shirt|tee/.test(low)) return 'Áo thun';
+  if (/chân\s*váy|chan\s*vay|skirt/.test(low)) return 'Chân váy';
+  if (/váy|vay|dress/.test(low)) return 'Váy';
+  if (/quần|quan|pants|trousers|jeans|shorts|leggings/.test(low)) return 'Quần';
+  if (/yếm|yem|body\s*suit|bodysuit|romper|jumpsuit/.test(low)) return 'Yếm';
+  if (/^(?:áo|ao)(?:\s|$)|top/.test(low)) return 'Áo';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function normalizeSplitLabelFromAi(rawLabel = '') {
+  const lbl = normalizeViPieceLabel(rawLabel);
+  if (!lbl) return null;
+  if (lbl === 'Váy' || lbl === 'Chân váy') return { category: 'SKIRT', label: lbl };
+  if (lbl === 'Quần') return { category: 'PANTS', label: lbl };
+  if (lbl === 'Yếm') return { category: 'ROMPER', label: lbl };
+  if (lbl === 'Áo gile') return { category: 'VEST', label: lbl };
+  if (lbl === 'Áo khoác') return { category: 'OUTERWEAR', label: lbl };
+  if (lbl === 'Áo trong') return { category: 'INNER_TOP', label: lbl };
+  if (lbl === 'Áo len') return { category: 'SWEATER_INNER', label: lbl };
+  if (lbl === 'Fullset') return { category: 'FULLSET', label: lbl };
+  return { category: 'TOP', label: lbl };
+}
+
+function resolveAiPieceLabel(rawLabel = '', rawCategory = '', skuName = '') {
+  const cat = String(rawCategory || '').trim().toLowerCase();
+  const normLbl = normalizeViPieceLabel(rawLabel);
+  const heur = classify1688SplitPiece(skuName);
+  const heurLbl = heur && heur.category !== 'OTHER' && heur.category !== 'DECOY' && heur.category !== 'FULLSET' ? heur.label : '';
+
+  if (cat === 'inner_top' || cat === 'inner') {
+    if (!normLbl || normLbl === 'Áo' || normLbl === 'Sản phẩm') return 'Áo trong';
+    return normLbl;
+  }
+  if (cat === 'outer_top' || cat === 'outer') {
+    if (!normLbl || normLbl === 'Áo' || normLbl === 'Sản phẩm') {
+      return heurLbl === 'Áo gile' ? 'Áo gile' : 'Áo khoác';
+    }
+    return normLbl;
+  }
+  if ((!normLbl || normLbl === 'Áo') && heurLbl && heurLbl !== 'Áo') {
+    // Tranh gop nham Ao gile / Ao khoac / Ao trong / Ao len vao cung nhan "Ao"
+    if (heurLbl === 'Áo gile' || heurLbl === 'Áo khoác' || heurLbl === 'Áo trong' || heurLbl === 'Áo len') {
+      return heurLbl;
+    }
+  }
+  return normLbl || heurLbl || 'Sản phẩm';
+}
+
+function findMatchingGroupForAiItem(allGroups = [], item = {}, matchedColors = new Set()) {
+  const rawName = String(item.sku_name || item.variantName || item.name || '').trim();
+  if (rawName) {
+    const byName = findMatchingVariantGroup(allGroups, rawName);
+    if (byName && !matchedColors.has(byName.color)) return byName;
+  }
+  const priceNum = Number(item.price_cny !== undefined ? item.price_cny : item.price);
+  if (Number.isFinite(priceNum) && priceNum > 0) {
+    const candidates = allGroups.filter(
+      (g) => !matchedColors.has(g.color) && Math.abs(Number(g.repPrice) - priceNum) <= 0.01
+    );
+    if (candidates.length === 1) return candidates[0];
+    if (candidates.length > 1) {
+      const targetLbl = normalizeViPieceLabel(item.vi_label || item.label);
+      const matchedByType = candidates.find((g) => classify1688SplitPiece(g.color).label === targetLbl);
+      return matchedByType || candidates[0];
+    }
+  }
+  return null;
+}
+
+function pickModePriceFromGroups(groups = []) {
+  const priceFreq = new Map();
+  let maxP = 0;
+  let minP = Infinity;
+  for (const g of groups) {
+    const p = Number(g.repPrice);
+    if (!Number.isFinite(p) || p <= 0) continue;
+    const pk = p.toFixed(2);
+    priceFreq.set(pk, (priceFreq.get(pk) || 0) + (g.skuCount || 1));
+    if (p > maxP) maxP = p;
+    if (p < minP) minP = p;
+  }
+  let bestPrice = maxP;
+  let bestCnt = -1;
+  for (const [pk, cnt] of priceFreq.entries()) {
+    const pNum = Number(pk);
+    if (cnt > bestCnt || (cnt === bestCnt && pNum > bestPrice)) {
+      bestCnt = cnt;
+      bestPrice = pNum;
+    }
+  }
+  return {
+    mainPrice: Number((bestPrice || 0).toFixed(2)),
+    minP: Number.isFinite(minP) ? Number(minP.toFixed(2)) : 0,
+    maxP: Number(maxP.toFixed(2))
+  };
+}
+
+function applyGeminiVariantClassification(baseAnalysis, aiResult, modelUsed = '', costOptions = {}) {
+  if (!baseAnalysis || typeof baseAnalysis !== 'object') return baseAnalysis;
+  const allGroups = Array.isArray(baseAnalysis.allGroups) ? baseAnalysis.allGroups : [];
+  if (!aiResult || typeof aiResult !== 'object' || allGroups.length < 2) {
+    return { ...baseAnalysis, visionApplied: false, visionMode: 'FALLBACK' };
+  }
+
+  const reason = String(aiResult.reason || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const modelTag = modelUsed ? `Gemini (${modelUsed})` : 'Gemini AI';
+
+  // === SCHEMA MOI (ho tro ca classified_skus lan items linh hoat N mon) ===
+  const rawAiList =
+    Array.isArray(aiResult.classified_skus) && aiResult.classified_skus.length > 0
+      ? aiResult.classified_skus
+      : Array.isArray(aiResult.items) && aiResult.items.length > 0
+      ? aiResult.items
+      : null;
+
+  if (rawAiList) {
+    const listingTypeRaw = String(
+      aiResult.listing_type || (aiResult.is_multi_piece_set === true ? 'SEPARATED_ITEMS' : '')
+    )
+      .trim()
+      .toUpperCase();
+    const decoyMap = new Map();
+    const fullsetMap = new Map();
+    const mainItemsByLabel = new Map();
+    const matchedColors = new Set();
+
+    for (const item of rawAiList) {
+      if (!item || typeof item !== 'object') continue;
+      const role = String(item.role || '').trim().toUpperCase();
+      const cat = String(item.category || '').trim().toLowerCase();
+      const isDecoyFlag = item.is_decoy === true || role === 'DECOY_OR_ACCESSORY' || cat === 'accessory';
+      const isFullsetFlag = role === 'MAIN_SET_FULL' || cat === 'set';
+      const grp = findMatchingGroupForAiItem(allGroups, item, matchedColors);
+      if (!grp || matchedColors.has(grp.color)) continue;
+      matchedColors.add(grp.color);
+
+      if (isDecoyFlag) {
+        decoyMap.set(grp.color, grp);
+      } else if (isFullsetFlag) {
+        fullsetMap.set(grp.color, grp);
+      } else if (role === 'MAIN_ITEM' || !role) {
+        const viLabel = resolveAiPieceLabel(item.vi_label || item.label, cat, grp.color);
+        const labelKey = viLabel.toLowerCase();
+        if (!mainItemsByLabel.has(labelKey)) {
+          mainItemsByLabel.set(labelKey, { label: viLabel, category: cat, groups: [] });
+        }
+        mainItemsByLabel.get(labelKey).groups.push(grp);
+      }
+    }
+
+    const decoyGroups = Array.from(decoyMap.values());
+    const fullsetGroups = Array.from(fullsetMap.values());
+    const skippedBaitVariants = decoyGroups.length
+      ? `Đã bỏ qua phụ kiện/biến thể mồi (${modelTag}): ` +
+        decoyGroups.map((g) => `${g.color} (${Number(g.repPrice).toFixed(2)} NDT)`).join(', ')
+      : '';
+
+    // 1. SEPARATED_ITEMS: >= 2 nhom MAIN_ITEM (2, 3, 4... mon khac nhau), ke ca khi co them SKU nguyen set
+    const validLabelBuckets = Array.from(mainItemsByLabel.values()).filter((b) =>
+      b.groups.some((g) => Number(g.repPrice) >= 8)
+    );
+    if (
+      validLabelBuckets.length >= 2 &&
+      (listingTypeRaw === 'SEPARATED_ITEMS' || listingTypeRaw === 'HAS_FULLSET_SKU' || !listingTypeRaw)
+    ) {
+      const splitItems = [];
+      for (const bucket of validLabelBuckets) {
+        const eligible = bucket.groups.filter((g) => Number(g.repPrice) >= 8);
+        const pick = pickMainGroupInSplitCategory(eligible);
+        if (!pick || !(pick.price >= 8)) continue;
+        splitItems.push({
+          label: bucket.label,
+          category: bucket.category || '',
+          variantName: pick.group.color,
+          baseNdt: pick.price,
+          skuCount: pick.skuCount || 1,
+          variantIndex: Number.isInteger(pick.group.variantIndex) ? pick.group.variantIndex : null,
+          variant: pick.representativeVariant || pick.group.representativeVariant || null
+        });
+      }
+
+      if (splitItems.length >= 2) {
+        const splitPricing = calculateMochiSplitPricing(splitItems, {
+          ship1688Ndt: 0,
+          fullsetDiscountVnd: 10000,
+          ...costOptions
+        });
+        if (splitPricing && splitPricing.enabled) {
+          const orderedItems = splitPricing.items.map((spIt) => {
+            const orig = splitItems.find((si) => si.variantName === spIt.variantName && si.label === spIt.label) || spIt;
+            return { ...orig, label: spIt.label, baseNdt: spIt.baseNdt };
+          });
+          const preferredSplitItem = orderedItems.slice().sort((a, b) => b.baseNdt - a.baseNdt)[0];
+          const preferredVariant =
+            (preferredSplitItem && preferredSplitItem.variant) || baseAnalysis.preferredVariant || null;
+          const mainPrice = Number(preferredSplitItem.baseNdt.toFixed(2));
+          const totalCny = Number(orderedItems.reduce((s, it) => s + Number(it.baseNdt || 0), 0).toFixed(2));
+          const fullsetSkuNote = fullsetGroups.length
+            ? ` [1688 có SKU nguyên set: ${fullsetGroups.map((g) => `${g.color} ${Number(g.repPrice).toFixed(2)} NDT`).join(', ')}]`
+            : '';
+          const priceNote =
+            `Bán tách món (${modelTag}): ` +
+            orderedItems.map((it) => `${it.label} ${it.baseNdt.toFixed(2)} NDT`).join(' + ') +
+            ` → ${splitPricing.itemsLine} | ${splitPricing.fullsetLine}` +
+            fullsetSkuNote +
+            (reason ? ` (${reason})` : '');
+
+          return {
+            ...baseAnalysis,
+            listingType: 'SEPARATED_ITEMS',
+            is_multi_piece_set: true,
+            piece_count: orderedItems.length,
+            total_cny: totalCny,
+            mainPrice,
+            hasBait: decoyGroups.length > 0,
+            skippedBaitVariants,
+            priceNote,
+            preferredVariant,
+            mainColors: orderedItems.map((it) => it.variantName),
+            baitColors: decoyGroups.map((g) => g.color),
+            baitGroups: decoyGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+            mainGroups: orderedItems.map((it) => ({
+              color: it.variantName,
+              price: it.baseNdt,
+              skuCount: it.skuCount || 1
+            })),
+            splitSet: {
+              enabled: true,
+              is_multi_piece_set: true,
+              piece_count: orderedItems.length,
+              total_cny: totalCny,
+              items: orderedItems,
+              splitPricing,
+              fullsetGroups: fullsetGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+              decoyGroups: decoyGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount }))
+            },
+            splitPricing,
+            visionApplied: true,
+            visionMode: 'SEPARATED_ITEMS',
+            visionReason: reason
+          };
+        }
+      }
+    }
+
+    // 2. HAS_FULLSET_SKU (chi ban nguyen set, khong tach mon le)
+    if (listingTypeRaw === 'HAS_FULLSET_SKU' && fullsetGroups.length >= 1) {
+      const { mainPrice, minP, maxP } = pickModePriceFromGroups(fullsetGroups);
+      const repGrp = fullsetGroups.find((g) => Math.abs(g.repPrice - mainPrice) <= 0.01) || fullsetGroups[0];
+      const preferredVariant = (repGrp && repGrp.representativeVariant) || baseAnalysis.preferredVariant || null;
+      const priceNote =
+        maxP - minP >= 0.01
+          ? `SKU nguyên set (${modelTag}) dải giá ${minP.toFixed(2)} - ${maxP.toFixed(2)} NDT (đang lấy ${mainPrice.toFixed(2)} NDT)`
+          : reason
+          ? `${modelTag}: ${reason}`
+          : '';
+      return {
+        ...baseAnalysis,
+        listingType: 'HAS_FULLSET_SKU',
+        mainPrice,
+        hasBait: decoyGroups.length > 0,
+        skippedBaitVariants,
+        priceNote,
+        preferredVariant,
+        mainColors: fullsetGroups.map((g) => g.color),
+        baitColors: decoyGroups.map((g) => g.color),
+        baitGroups: decoyGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+        mainGroups: fullsetGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+        splitSet: { enabled: false, items: [], splitPricing: null, fullsetGroups },
+        splitPricing: null,
+        visionApplied: true,
+        visionMode: 'HAS_FULLSET_SKU',
+        visionReason: reason
+      };
+    }
+
+    // 3. SINGLE_ITEM -> loai sach DECOY_OR_ACCESSORY, giu gia chinh
+    const remainingMain = allGroups.filter((g) => !decoyMap.has(g.color));
+    if (remainingMain.length >= 1) {
+      const { mainPrice, minP, maxP } = pickModePriceFromGroups(remainingMain);
+      const repGrp = remainingMain.find((g) => Math.abs(g.repPrice - mainPrice) <= 0.01) || remainingMain[0];
+      const preferredVariant = (repGrp && repGrp.representativeVariant) || baseAnalysis.preferredVariant || null;
+      const priceNote =
+        maxP - minP >= 0.01
+          ? `Biến thể chính (${modelTag}) dải giá ${minP.toFixed(2)} - ${maxP.toFixed(2)} NDT (đang lấy ${mainPrice.toFixed(2)} NDT)`
+          : reason
+          ? `${modelTag}: ${reason}`
+          : '';
+      return {
+        ...baseAnalysis,
+        listingType: 'SINGLE_ITEM',
+        mainPrice,
+        hasBait: decoyGroups.length > 0,
+        skippedBaitVariants,
+        priceNote,
+        preferredVariant,
+        mainColors: remainingMain.map((g) => g.color),
+        baitColors: decoyGroups.map((g) => g.color),
+        baitGroups: decoyGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+        mainGroups: remainingMain.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+        splitSet: { enabled: false, items: [], splitPricing: null, fullsetGroups },
+        splitPricing: null,
+        visionApplied: true,
+        visionMode: decoyGroups.length > 0 ? 'BAIT' : 'SINGLE_ITEM',
+        visionReason: reason
+      };
+    }
+  }
+
+  // === TUONG THICH NGUOC SCHEMA CU ({ mode: "MIX_SET" | "BAIT" | "NORMAL", splitItems, baitVariantNames }) ===
+  const mode = String(aiResult.mode || '').trim().toUpperCase();
+
+  if (mode === 'MIX_SET' && Array.isArray(aiResult.splitItems) && aiResult.splitItems.length >= 2) {
+    const items = [];
+    const usedColors = new Set();
+
+    for (const si of aiResult.splitItems) {
+      if (!si || typeof si !== 'object') continue;
+      const viLabel = normalizeViPieceLabel(si.label);
+      if (!viLabel || viLabel === 'Fullset') continue;
+      const grp = findMatchingVariantGroup(allGroups, si.variantName);
+      if (!grp || !(Number(grp.repPrice) >= 10) || usedColors.has(grp.color)) continue;
+
+      items.push({
+        label: viLabel,
+        variantName: grp.color,
+        baseNdt: Number(Number(grp.repPrice).toFixed(2)),
+        skuCount: grp.skuCount || 1,
+        variantIndex: Number.isInteger(grp.variantIndex) ? grp.variantIndex : null,
+        variant: grp.representativeVariant || null
+      });
+      usedColors.add(grp.color);
+    }
+
+    if (items.length >= 2) {
+      const splitPricing = calculateMochiSplitPricing(items, {
+        ship1688Ndt: 0,
+        fullsetDiscountVnd: 10000,
+        ...costOptions
+      });
+      if (splitPricing && splitPricing.enabled) {
+        const preferredSplitItem = items.slice().sort((a, b) => b.baseNdt - a.baseNdt)[0];
+        const preferredVariant = (preferredSplitItem && preferredSplitItem.variant) || baseAnalysis.preferredVariant || null;
+        const mainPrice = Number(preferredSplitItem.baseNdt.toFixed(2));
+        const priceNote =
+          `Bán tách món (${modelTag}): ` +
+          items.map((it) => `${it.label} ${it.baseNdt.toFixed(2)} NDT`).join(' + ') +
+          ` → ${splitPricing.itemsLine} | ${splitPricing.fullsetLine}` +
+          (reason ? ` (${reason})` : '');
+
+        return {
+          ...baseAnalysis,
+          listingType: 'SEPARATED_ITEMS',
+          mainPrice,
+          hasBait: false,
+          skippedBaitVariants: '',
+          priceNote,
+          preferredVariant,
+          mainColors: items.map((it) => it.variantName),
+          baitColors: [],
+          baitGroups: [],
+          mainGroups: items.map((it) => ({
+            color: it.variantName,
+            price: it.baseNdt,
+            skuCount: it.skuCount || 1
+          })),
+          splitSet: {
+            enabled: true,
+            items,
+            splitPricing,
+            fullsetGroups: (baseAnalysis.splitSet && baseAnalysis.splitSet.fullsetGroups) || []
+          },
+          splitPricing,
+          visionApplied: true,
+          visionMode: 'MIX_SET',
+          visionReason: reason
+        };
+      }
+    }
+  }
+
+  if (mode === 'BAIT' && Array.isArray(aiResult.baitVariantNames) && aiResult.baitVariantNames.length >= 1) {
+    const baitColorSet = new Set();
+    for (const rawName of aiResult.baitVariantNames) {
+      const grp = findMatchingVariantGroup(allGroups, rawName);
+      if (grp) baitColorSet.add(grp.color);
+    }
+
+    const baitGroups = allGroups.filter((g) => baitColorSet.has(g.color));
+    const mainGroups = allGroups.filter((g) => !baitColorSet.has(g.color));
+
+    if (baitGroups.length >= 1 && mainGroups.length >= 1) {
+      const { mainPrice, minP, maxP } = pickModePriceFromGroups(mainGroups);
+      const repMainGroup = mainGroups.find((g) => Math.abs(g.repPrice - mainPrice) <= 0.01) || mainGroups[0];
+      const preferredVariant = (repMainGroup && repMainGroup.representativeVariant) || baseAnalysis.preferredVariant || null;
+      const skippedBaitVariants =
+        `Đã bỏ qua biến thể mồi (${modelTag}): ` +
+        baitGroups.map((g) => `${g.color} (${Number(g.repPrice).toFixed(2)} NDT)`).join(', ');
+      const priceNote =
+        maxP - minP >= 0.01
+          ? `Biến thể chính (${modelTag}) dải giá ${minP.toFixed(2)} - ${maxP.toFixed(2)} NDT (đang lấy ${mainPrice.toFixed(2)} NDT)`
+          : reason
+          ? `${modelTag}: ${reason}`
+          : '';
+
+      return {
+        ...baseAnalysis,
+        listingType: 'SINGLE_ITEM',
+        mainPrice,
+        hasBait: true,
+        skippedBaitVariants,
+        priceNote,
+        preferredVariant,
+        mainColors: mainGroups.map((g) => g.color),
+        baitColors: baitGroups.map((g) => g.color),
+        baitGroups: baitGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+        mainGroups: mainGroups.map((g) => ({ color: g.color, price: g.repPrice, skuCount: g.skuCount })),
+        splitSet: { enabled: false, items: [], splitPricing: null, fullsetGroups: [] },
+        splitPricing: null,
+        visionApplied: true,
+        visionMode: 'BAIT',
+        visionReason: reason
+      };
+    }
+  }
+
+  console.warn('[mochi:ai-sku] Ket qua JSON Gemini khong du thong tin hop le, fallback ve Lop A:', JSON.stringify(aiResult).slice(0, 220));
+  return {
+    ...baseAnalysis,
+    visionApplied: false,
+    visionMode: mode === 'NORMAL' ? 'NORMAL' : 'FALLBACK',
+    visionReason: reason || 'JSON phân loại không đủ dữ liệu hợp lệ — dùng fallback Lớp A'
+  };
+}
+
+function selectRepresentativeVariantGroupsForVision(allGroups = [], maxCount = 6) {
+  if (!Array.isArray(allGroups) || !allGroups.length) return [];
+  const chosen = [];
+  const seenColor = new Set();
+  const seenPrice = new Set();
+
+  const sortedByPrice = allGroups.slice().sort((a, b) => Number(b.repPrice) - Number(a.repPrice));
+  for (const g of sortedByPrice) {
+    const pk = Number(g.repPrice).toFixed(2);
+    if (!seenPrice.has(pk) && !seenColor.has(g.color)) {
+      seenPrice.add(pk);
+      seenColor.add(g.color);
+      chosen.push(g);
+      if (chosen.length >= maxCount) return chosen;
+    }
+  }
+  for (const g of sortedByPrice) {
+    if (chosen.length >= maxCount) break;
+    if (!seenColor.has(g.color)) {
+      seenColor.add(g.color);
+      chosen.push(g);
+    }
+  }
+  return chosen;
+}
+
+async function classifyVariantsWithGeminiVision(ctx, detail, apiKey, options = {}) {
+  const baseAnalysis = detail && detail.variantAnalysis ? detail.variantAnalysis : null;
+  if (!baseAnalysis) return baseAnalysis;
+
+  const allGroups = Array.isArray(baseAnalysis.allGroups) ? baseAnalysis.allGroups : [];
+
+  // Kich hoat cho moi mau Top 1-3 co >= 2 bien the cap 1 (ke ca khi 2 mon tach roi cung gia, VD Ao 39.9 + Quan 39.9)
+  if (allGroups.length < 2 || (!apiKey && typeof options.geminiCaller !== 'function')) {
+    return baseAnalysis;
+  }
+
+  const sampledGroups = selectRepresentativeVariantGroupsForVision(allGroups, 8);
+  const mediaParts = [];
+
+  if (ctx && typeof options.geminiCaller !== 'function') {
+    const MAX_VISION_BYTES = 1500 * 1024;
+    const mainImgCand = Array.isArray(detail.imageCandidates) && detail.imageCandidates[0] ? detail.imageCandidates[0] : null;
+    if (mainImgCand) {
+      const mainUrlLight = mainImgCand.fallback || mainImgCand.primary;
+      const dlMain = await downloadImageBufferWithContext(ctx, mainUrlLight, mainImgCand.primary).catch(() => null);
+      if (dlMain && dlMain.buf && dlMain.buf.length > 0 && dlMain.buf.length <= MAX_VISION_BYTES) {
+        mediaParts.push({ text: 'Ảnh sản phẩm chính:' });
+        mediaParts.push({
+          inlineData: {
+            mimeType: dlMain.contentType || 'image/jpeg',
+            data: dlMain.buf.toString('base64')
+          }
+        });
+      }
+    }
+
+    let thumbCount = 0;
+    for (const g of sampledGroups) {
+      if (thumbCount >= 6) break;
+      if (!g.variantImageUrl) continue;
+      const lightUrl = normalize1688ImageUrl(g.variantImageUrl, false);
+      const origUrl = normalize1688ImageUrl(g.variantImageUrl, true);
+      const dlThumb = await downloadImageBufferWithContext(ctx, lightUrl || origUrl, origUrl).catch(() => null);
+      if (dlThumb && dlThumb.buf && dlThumb.buf.length > 0 && dlThumb.buf.length <= MAX_VISION_BYTES) {
+        mediaParts.push({
+          text: `Ảnh biến thể "${g.color}" (giá ${Number(g.repPrice).toFixed(2)} NDT):`
+        });
+        mediaParts.push({
+          inlineData: {
+            mimeType: dlThumb.contentType || 'image/jpeg',
+            data: dlThumb.buf.toString('base64')
+          }
+        });
+        thumbCount += 1;
+      }
+    }
+  }
+
+  const variantListText = allGroups
+    .map(
+      (g, idx) =>
+        `${idx + 1}. sku_name: "${g.color}" | price_cny: ${Number(g.repPrice).toFixed(2)} | skuCount: ${g.skuCount || 1}`
+    )
+    .join('\n');
+
+  const rawCnLine =
+    Array.isArray(detail.rawChineseSkuNames) && detail.rawChineseSkuNames.length > 0
+      ? `Tên phân loại gốc tiếng Trung tham khảo trên 1688: ${detail.rawChineseSkuNames.join(' | ')}`
+      : '';
+
+  const promptText = [
+    'Bạn là chuyên gia phân tích phân loại (SKU) quần áo trẻ em trên 1688 cho shop thời trang Mochi.',
+    `Tên sản phẩm: ${String(detail.title || detail.detailTitle || '').slice(0, 200)}`,
+    rawCnLine,
+    'Danh sách toàn bộ biến thể cấp 1 và giá NDT:',
+    variantListText,
+    '',
+    'Hãy phân loại TỪNG biến thể vào đúng 1 trong 3 vai trò (role):',
+    '- "MAIN_SET_FULL": SKU bán nguyên set / cả bộ sẵn (ví dụ 套装, 两件套, 三件套, 整套, 2-piece set, 3-piece set...).',
+    '- "MAIN_ITEM": MỌI biến thể là trang phục thật xuất hiện trong ảnh mẫu hoặc là thành phần của bộ phối — bao gồm cả bộ 2 món, 3 món, 4+ món (áo khoác ngoài, áo gile/vest, áo mặc trong / áo giữ nhiệt / áo lót / 打底衫, áo len, áo nỉ, áo sơ mi, áo thun, quần, chân váy, váy liền, yếm...). QUY TẮC BẮT BUỘC: TUYỆT ĐỐI KHÔNG loại bỏ "áo mặc trong / áo giữ nhiệt / áo lót / 打底衫 / base layer" thành biến thể mồi dù giá thấp hơn áo khoác hay áo gile.',
+    '- "DECOY_OR_ACCESSORY": Biến thể mồi hoặc phụ kiện không phải trang phục chính (tất/vớ, băng đô, kẹp tóc, túi nhỏ, thắt lưng, mũ lẻ tặng kèm, quà tặng, phí ship bù, đặt cọc, liên kết ảo, hoặc size ảo giá rẻ bất thường không phải trang phục).',
+    '',
+    'QUY TẮC NHÃN TIẾNG VIỆT (vi_label) VÀ CATEGORY:',
+    '- BẮT BUỘC đặt nhãn phân biệt từng lớp trang phục để KHÔNG gộp nhầm 2 món khác nhau vào cùng nhãn "Áo" (VD bộ 3 món: Áo gile + Áo trong + Váy phải có 3 nhãn khác nhau: "Áo gile", "Áo trong", "Váy").',
+    '- category chỉ chọn 1 trong: "outer_top" (áo khoác / áo gile), "inner_top" (áo mặc trong / áo giữ nhiệt / áo lót / 打底衫), "top" (áo len / áo nỉ / áo sơ mi / áo thun / áo), "bottom" (quần / váy / chân váy / yếm), "set" (fullset), "accessory" (phụ kiện / biến thể mồi).',
+    '- Hỗ trợ mảng classified_skus với SỐ MÓN LINH HOẠT (2, 3, 4... món), KHÔNG giới hạn chỉ 2 món.',
+    '',
+    'Xác định "listing_type":',
+    '- "SEPARATED_ITEMS": Shop tách bán rời từ 2 loại món quần áo chính trở lên (2 món, 3 món, 4+ món) trong cùng link (VD: Áo + Quần; Áo khoác + Áo len; Áo gile + Áo trong + Váy; Áo khoác + Áo giữ nhiệt + Quần...).',
+    '- "HAS_FULLSET_SKU": Shop chỉ bán SKU nguyên bộ (MAIN_SET_FULL) (không tách bán lẻ các món rời).',
+    '- "SINGLE_ITEM": Sản phẩm bán lẻ 1 loại món quần áo duy nhất (các biến thể chỉ khác màu sắc/mẫu, có thể kèm phụ kiện mồi DECOY_OR_ACCESSORY).',
+    '',
+    'Trả về DUY NHẤT JSON hợp lệ đúng cấu trúc:',
+    '{',
+    '  "listing_type": "SEPARATED_ITEMS | HAS_FULLSET_SKU | SINGLE_ITEM",',
+    '  "is_multi_piece_set": true,',
+    '  "classified_skus": [',
+    '    {',
+    '      "sku_name": "Giữ nguyên chính xác chuỗi sku_name từ danh sách trên",',
+    '      "price_cny": 0.0,',
+    '      "role": "MAIN_SET_FULL | MAIN_ITEM | DECOY_OR_ACCESSORY",',
+    '      "category": "outer_top | inner_top | top | bottom | set | accessory",',
+    '      "vi_label": "Áo khoác | Áo gile | Áo trong | Áo len | Áo nỉ | Áo sơ mi | Áo thun | Áo | Quần | Váy | Chân váy | Yếm | Fullset | Phụ kiện",',
+    '      "is_decoy": false',
+    '    }',
+    '  ],',
+    '  "reason": "Giải thích ngắn gọn bằng tiếng Việt"',
+    '}'
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const contextLabel = options.contextLabel || 'Gemini phân loại SKU & lọc biến thể mồi';
+  try {
+    const res =
+      typeof options.geminiCaller === 'function'
+        ? await options.geminiCaller(promptText, mediaParts)
+        : await callGeminiJsonWithFallback(apiKey, promptText, mediaParts.length ? mediaParts : null, 0.1, contextLabel);
+    const parsed = res && res.data ? res.data : res;
+    const modelUsed = res && res.modelUsed ? res.modelUsed : '';
+    return applyGeminiVariantClassification(baseAnalysis, parsed, modelUsed, options.costOptions || {});
+  } catch (err) {
+    const shortErr = String((err && err.message) || err || 'ERROR').slice(0, 140);
+    console.warn('[mochi:ai-sku] Loi goi Gemini phan loai bien the, fallback ve Lop A:', shortErr);
+    return {
+      ...baseAnalysis,
+      visionApplied: false,
+      visionMode: 'FALLBACK_ERROR',
+      visionReason: shortErr
+    };
+  }
+}
+
+async function scrape1688ProductDetail(page, offer, costOptions = {}) {
   await page.goto(offer.detailUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await humanPause(3200, 4800);
 
@@ -2138,6 +3332,9 @@ async function scrape1688ProductDetail(page, offer) {
 
   // BAT BUOC click duyet tuan tu qua tat ca o Mau sac / Bien the cap 1 (toi da 15 o) neu co >= 2 bien the
   let collectedVariants = Array.isArray(detail.skuVariants) ? detail.skuVariants : [];
+  const rawChineseSkuNames = Array.from(
+    new Set(collectedVariants.map((v) => String((v && v.color) || '').trim()).filter(Boolean))
+  ).slice(0, 20);
   const variantBtns = page.locator(
     '.module-od-sku-selection button.sku-filter-button, .module-od-sku-selection .transverse-filter button, .module-od-sku-selection [class*="prop-item"]'
   );
@@ -2146,10 +3343,10 @@ async function scrape1688ProductDetail(page, offer) {
   if (variantBtnCount >= 2 || collectedVariants.length === 0) {
     try {
       const domVariants = [];
-      const readVisibleSkuRows = async (colorLabel, varIdx) => {
+      const readVisibleSkuRows = async (colorLabel, varIdx, varImgUrl = '') => {
         const rows = await page
           .evaluate(
-            ({ clr, vIdx, rate }) => {
+            ({ clr, vIdx, rate, vImg }) => {
               const out = [];
               const box = document.querySelector('.module-od-sku-selection');
               if (!box) return out;
@@ -2184,6 +3381,7 @@ async function scrape1688ProductDetail(page, offer) {
                   out.push({
                     color: clr || sizePart || 'Mặc định',
                     variantIndex: vIdx,
+                    variantImageUrl: vImg || '',
                     size: clr ? sizePart : '',
                     price: pNum,
                     canBookCount: disabled ? 0 : 1
@@ -2213,6 +3411,7 @@ async function scrape1688ProductDetail(page, offer) {
                 out.push({
                   color: clr || sizePart || 'Mặc định',
                   variantIndex: vIdx,
+                  variantImageUrl: vImg || '',
                   size: clr ? sizePart : '',
                   price: pNum,
                   canBookCount: disabled ? 0 : 1
@@ -2220,7 +3419,7 @@ async function scrape1688ProductDetail(page, offer) {
               }
               return out;
             },
-            { clr: colorLabel, vIdx: varIdx, rate: vndPerNdt }
+            { clr: colorLabel, vIdx: varIdx, rate: vndPerNdt, vImg: varImgUrl || '' }
           )
           .catch(() => []);
         for (const r of rows) domVariants.push(r);
@@ -2232,12 +3431,35 @@ async function scrape1688ProductDetail(page, offer) {
           if (!(await btn.isVisible({ timeout: 600 }).catch(() => false))) continue;
           const label = String((await btn.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
           if (!label || /order\s*now|立即|cart|加购|展开|收起|more/i.test(label)) continue;
+          let varImgUrl = await btn
+            .evaluate((el) => {
+              const img = el.querySelector('img');
+              if (img) {
+                const src = img.currentSrc || img.getAttribute('src') || img.getAttribute('data-src') || '';
+                if (src && !/^data:/i.test(src)) return src.trim();
+              }
+              const bgEl = el.querySelector('[style*="background-image"]') || el;
+              const bg = window.getComputedStyle(bgEl).backgroundImage || '';
+              const m = bg.match(/url\(["']?(https?:\/\/[^"')]+|\/\/[^"')]+)["']?\)/i);
+              return m ? m[1].trim() : '';
+            })
+            .catch(() => '');
           await btn.click({ timeout: 2500 }).catch(() => {});
           await sleep(360);
-          await readVisibleSkuRows(label, bIdx);
+          if (!varImgUrl) {
+            varImgUrl = await page
+              .evaluate(() => {
+                const activeImg = document.querySelector('img.preview-img, .v-image-wrap img.ant-image-img');
+                if (!activeImg) return '';
+                const src = activeImg.currentSrc || activeImg.getAttribute('src') || '';
+                return src && !/^data:/i.test(src) ? src.trim() : '';
+              })
+              .catch(() => '');
+          }
+          await readVisibleSkuRows(label, bIdx, varImgUrl);
         }
       } else {
-        await readVisibleSkuRows('', null);
+        await readVisibleSkuRows('', null, '');
       }
 
       if (domVariants.length > 0) {
@@ -2246,10 +3468,15 @@ async function scrape1688ProductDetail(page, offer) {
     } catch (_) {}
   }
 
-  const variantAnalysis = analyze1688SkuVariants(collectedVariants, fallbackWholesaleNdt, {
-    headerPriceMinNdt,
-    headerPriceMaxNdt
-  });
+  const variantAnalysis = analyze1688SkuVariants(
+    collectedVariants,
+    fallbackWholesaleNdt,
+    {
+      headerPriceMinNdt,
+      headerPriceMaxNdt
+    },
+    costOptions
+  );
   variantAnalysis.headerPriceMinNdt = headerPriceMinNdt;
   variantAnalysis.headerPriceMaxNdt = headerPriceMaxNdt;
   variantAnalysis.vndPerNdt = Number(vndPerNdt.toFixed(2));
@@ -2288,6 +3515,7 @@ async function scrape1688ProductDetail(page, offer) {
     title: offer.title || detail.detailTitle || `Sản phẩm 1688 #${offer.offerId}`,
     detailTitle: detail.detailTitle,
     priceNdt: finalPriceNdt,
+    rawChineseSkuNames,
     variantAnalysis,
     sizeText,
     sizeChartImgUrl: detail.sizeChartImgUrl ? normalize1688ImageUrl(detail.sizeChartImgUrl, true) : '',
@@ -2837,6 +4065,99 @@ async function downloadImageBufferWithContext(context, primaryUrl, fallbackUrl =
   return null;
 }
 
+function selectShopsForScanRun(shopUrls = [], shopMeta = {}, maxShopsPerRun = 0) {
+  const { urls: uniqueUrls, removedDuplicates } = dedupeShopUrls(shopUrls);
+  const metaMap = shopMeta && typeof shopMeta === 'object' ? shopMeta : {};
+
+  const decorated = uniqueUrls.map((url, idx) => {
+    const key = normalizeShopUrlKey(url);
+    const meta = metaMap[key] || metaMap[url] || null;
+    const rawTs = meta && meta.lastScannedAt ? new Date(meta.lastScannedAt).getTime() : NaN;
+    const lastScannedMs = Number.isFinite(rawTs) ? rawTs : null;
+    return { url, key, idx, lastScannedMs };
+  });
+
+  // Xoay vong cong bang: shop chua tung quet (null) len dau -> tiep den shop quet lau nhat (lastScannedMs nho nhat)
+  decorated.sort((a, b) => {
+    if (a.lastScannedMs === null && b.lastScannedMs !== null) return -1;
+    if (a.lastScannedMs !== null && b.lastScannedMs === null) return 1;
+    if (a.lastScannedMs !== null && b.lastScannedMs !== null && a.lastScannedMs !== b.lastScannedMs) {
+      return a.lastScannedMs - b.lastScannedMs;
+    }
+    return a.idx - b.idx;
+  });
+
+  const safeMaxShops = Number.isFinite(Number(maxShopsPerRun)) && Number(maxShopsPerRun) > 0
+    ? Math.floor(Number(maxShopsPerRun))
+    : 0;
+  const orderedAll = decorated.map((d) => d.url);
+  const selectedShops = safeMaxShops > 0 ? orderedAll.slice(0, safeMaxShops) : orderedAll;
+
+  return {
+    selectedShops,
+    orderedAll,
+    totalUniqueShops: uniqueUrls.length,
+    removedDuplicates
+  };
+}
+
+async function runGlobalBudgetShopLoop({
+  shopUrls = [],
+  shopMeta = {},
+  maxShopsPerRun = 0,
+  maxDraftsPerRun = 0,
+  topPerShop = 2,
+  processShopFn
+} = {}) {
+  const { selectedShops, totalUniqueShops, removedDuplicates } = selectShopsForScanRun(
+    shopUrls,
+    shopMeta,
+    maxShopsPerRun
+  );
+  const safeMaxDrafts = Number.isFinite(Number(maxDraftsPerRun)) && Number(maxDraftsPerRun) > 0
+    ? Math.floor(Number(maxDraftsPerRun))
+    : 0;
+  const safeTop = Math.min(20, Math.max(1, Math.floor(Number(topPerShop) || 2)));
+
+  let totalCreatedDrafts = 0;
+  const processedShops = [];
+  let globalStoppedByDrafts = false;
+
+  for (let i = 0; i < selectedShops.length; i++) {
+    if (safeMaxDrafts > 0 && totalCreatedDrafts >= safeMaxDrafts) {
+      globalStoppedByDrafts = true;
+      break;
+    }
+    const remainingBudget = safeMaxDrafts > 0 ? Math.max(0, safeMaxDrafts - totalCreatedDrafts) : safeTop;
+    const effectiveTopForShop = Math.min(safeTop, remainingBudget);
+    const shopUrl = selectedShops[i];
+    const shopRes = await processShopFn({
+      shopUrl,
+      shopIndex: i,
+      totalSelectedShops: selectedShops.length,
+      effectiveTopForShop,
+      remainingDraftBudget: safeMaxDrafts > 0 ? remainingBudget : null
+    });
+    processedShops.push(shopUrl);
+    const createdHere = Number(shopRes && shopRes.createdDrafts) || 0;
+    totalCreatedDrafts += createdHere;
+    if (safeMaxDrafts > 0 && totalCreatedDrafts >= safeMaxDrafts) {
+      globalStoppedByDrafts = true;
+      break;
+    }
+    if (shopRes && shopRes.stopAll) break;
+  }
+
+  return {
+    selectedShops,
+    processedShops,
+    totalUniqueShops,
+    removedDuplicates,
+    totalCreatedDrafts,
+    globalStoppedByDrafts
+  };
+}
+
 async function validateMochiScan1688BeforeRun(options = {}) {
   if (scanRunning) {
     throw new Error('Đang chạy quét shop 1688. Vui lòng đợi quét xong hoặc bấm Dừng quét.');
@@ -2852,13 +4173,48 @@ async function validateMochiScan1688BeforeRun(options = {}) {
   if (!apiKey) {
     throw new Error('Chưa cấu hình Gemini API Key (cả trong Mochi-Auto lẫn fallback Threads Auto-Comment).');
   }
-  const limitPerShop = Math.min(30, Math.max(3, Math.floor(Number(options.limitPerShop) || 15)));
-  const topPerShop = Math.min(3, Math.max(1, Math.floor(Number(options.topPerShop) || 2)));
-  return { config, apiKey, limitPerShop, topPerShop };
+  const exchangeRateCny = Number(config.exchangeRateCny);
+  const fixedMarkupVnd = Number(config.fixedMarkupVnd);
+  if (!Number.isFinite(exchangeRateCny) || exchangeRateCny <= 0) {
+    throw new Error('Cấu hình Tỉ giá NDT (đ) không hợp lệ — vui lòng nhập số dương (> 0) và bấm Lưu cấu hình ở Giai đoạn 2.');
+  }
+  if (!Number.isFinite(fixedMarkupVnd) || fixedMarkupVnd < 0) {
+    throw new Error('Cấu hình Cộng cứng (đ) không hợp lệ — vui lòng nhập số >= 0 và bấm Lưu cấu hình ở Giai đoạn 2.');
+  }
+  const rawLimit = options.limitPerShop !== undefined ? options.limitPerShop : config.scanLimitPerShop;
+  const limitPerShop = Math.min(500, Math.max(3, Math.floor(Number(rawLimit) || 15)));
+  const rawTop = options.topPerShop !== undefined ? options.topPerShop : config.scanTopPerShop;
+  const topPerShop = Math.min(20, Math.max(1, Math.floor(Number(rawTop) || 2)));
+  const rawMaxShops = options.maxShopsPerRun !== undefined ? options.maxShopsPerRun : config.maxShopsPerRun;
+  const maxShopsPerRun = Number.isFinite(Number(rawMaxShops)) && Number(rawMaxShops) >= 0 ? Math.min(200, Math.floor(Number(rawMaxShops))) : 0;
+  const rawMaxDrafts = options.maxDraftsPerRun !== undefined ? options.maxDraftsPerRun : config.maxDraftsPerRun;
+  const maxDraftsPerRun = Number.isFinite(Number(rawMaxDrafts)) && Number(rawMaxDrafts) >= 0 ? Math.min(500, Math.floor(Number(rawMaxDrafts))) : 0;
+  return {
+    config,
+    apiKey,
+    limitPerShop,
+    topPerShop,
+    maxShopsPerRun,
+    maxDraftsPerRun,
+    costOptions: { exchangeRateCny, fixedMarkupVnd: Math.round(fixedMarkupVnd) }
+  };
 }
 
 async function runMochiScan1688(options = {}) {
-  const { config, apiKey, limitPerShop, topPerShop } = await validateMochiScan1688BeforeRun(options);
+  const { config, apiKey, limitPerShop, topPerShop, maxShopsPerRun, maxDraftsPerRun, costOptions } =
+    await validateMochiScan1688BeforeRun(options);
+
+  const { selectedShops, totalUniqueShops, removedDuplicates } = selectShopsForScanRun(
+    config.shopUrls,
+    config.shopMeta || {},
+    maxShopsPerRun
+  );
+  if (removedDuplicates > 0) {
+    console.log(`[mochi:scan] Da tu dong khu ${removedDuplicates} link shop trung lap truoc khi quet.`);
+  }
+  if (maxShopsPerRun > 0 && selectedShops.length < totalUniqueShops) {
+    console.log(`[mochi:scan] Xoay vong chon ${selectedShops.length}/${totalUniqueShops} shop uu tien (chua quet / lau chua quet nhat).`);
+  }
 
   scanRunning = true;
   scanStopRequested = false;
@@ -2869,7 +4225,7 @@ async function runMochiScan1688(options = {}) {
   scanState.captchaBlocked = false;
   scanState.captchaUrl = '';
   scanState.currentShopIndex = 0;
-  scanState.totalShops = config.shopUrls.length;
+  scanState.totalShops = selectedShops.length;
   scanState.currentShopUrl = '';
   scanState.scannedCount = 0;
   scanState.skippedRecent20dCount = 0;
@@ -2893,65 +4249,161 @@ async function runMochiScan1688(options = {}) {
       await minimizeBrowserWindow(ctx, page, { loginOnly: false }).catch(() => {});
     }
 
-    for (let sIdx = 0; sIdx < config.shopUrls.length; sIdx++) {
+    for (let sIdx = 0; sIdx < selectedShops.length; sIdx++) {
       if (scanStopRequested) break;
-      const shopUrl = config.shopUrls[sIdx];
+      if (maxDraftsPerRun > 0 && scanState.createdDraftsCount >= maxDraftsPerRun) {
+        const globalMsg = `Đã đạt ngân sách phiên: ${scanState.createdDraftsCount}/${maxDraftsPerRun} bài DRAFT — dừng sớm để tiết kiệm token Gemini.`;
+        console.log(`[mochi:scan] ${globalMsg}`);
+        scanState.message = globalMsg;
+        break;
+      }
+
+      const shopUrl = selectedShops[sIdx];
       scanState.currentShopIndex = sIdx + 1;
       scanState.currentShopUrl = shopUrl;
       scanState.phase = 'SCANNING_SHOP';
-      scanState.message = `Đang quét shop ${sIdx + 1}/${config.shopUrls.length}: ${shopUrl}`;
+      scanState.message = `Đang quét shop ${sIdx + 1}/${selectedShops.length}: ${shopUrl}`;
 
-      const offers = await scanSingle1688ShopList(page, shopUrl, limitPerShop);
-      scanState.scannedCount += offers.length;
-      if (offers.length === 0) {
-        scanState.message = `Shop ${sIdx + 1}/${config.shopUrls.length} không trả về sản phẩm nào, chuyển shop tiếp...`;
+      const shopScanRes = await scanSingle1688ShopList(page, shopUrl, limitPerShop, {
+        exclusionSet,
+        maxPagesPerShop: MOCHI_MAX_PAGES_PER_SHOP,
+        returnMeta: true,
+        onPageProgress: ({ pageNum, pageOfferCount }) => {
+          scanState.message = `Đang quét shop ${sIdx + 1}/${selectedShops.length} (trang ${pageNum}/${MOCHI_MAX_PAGES_PER_SHOP}, thấy ${pageOfferCount} mẫu)...`;
+        }
+      });
+      const uniqueOffers = shopScanRes.newOffers || [];
+      const skippedDupHere = shopScanRes.skippedDupCount || 0;
+      const totalScannedHere = shopScanRes.totalScannedCount || 0;
+      const shopNameHere = shopScanRes.shopName || '';
+      scanState.scannedCount += totalScannedHere;
+
+      if (totalScannedHere === 0) {
+        await updateMochiShopMeta(shopUrl, {
+          lastScannedAt: toVietnamIsoString(new Date()),
+          ...(shopNameHere ? { shopName: shopNameHere } : {}),
+          lastPassedCount: 0,
+          lastScannedCount: 0
+        }).catch(() => {});
+        scanState.message = `Shop ${sIdx + 1}/${selectedShops.length} không trả về sản phẩm nào, chuyển shop tiếp...`;
         continue;
       }
 
       if (scanStopRequested) break;
 
-      // Chong quet trung da tang (DRAFT/PENDING/FAILED + DONE/SCHEDULED/da xoa trong 20 ngay + xuyen suot cac shop trong phien)
-      // TUYET DOI KHONG fallback nguoc ve mau cu khi so mau moi < topPerShop
-      const uniqueOffers = [];
-      const seenOfferInShop = new Set();
-      let skippedDupHere = 0;
-      for (const o of offers) {
-        const oid = String(o && o.offerId ? o.offerId : '').trim();
-        const chk = isOfferExcluded(o, exclusionSet);
-        if (chk.excluded || (oid && seenOfferInShop.has(oid))) {
-          skippedDupHere += 1;
-          continue;
-        }
-        if (oid) seenOfferInShop.add(oid);
-        uniqueOffers.push(o);
-      }
-
       if (skippedDupHere > 0) {
         scanState.skippedRecent20dCount += skippedDupHere;
-        console.log(`[mochi:scan] Shop ${sIdx + 1}: da bo qua ${skippedDupHere} san pham trung (bang hien tai / hang cho / lich su 20 ngay).`);
+        console.log(
+          `[mochi:scan] Shop ${sIdx + 1}: quét ${shopScanRes.pagesVisited} trang (${totalScannedHere} mẫu, dừng: ${shopScanRes.stopReason}) — bỏ qua ${skippedDupHere} mẫu trùng 20 ngày, còn ${uniqueOffers.length} mẫu mới.`
+        );
       }
       if (uniqueOffers.length === 0) {
-        scanState.message = `Shop ${sIdx + 1}/${config.shopUrls.length}: đã bỏ qua toàn bộ ${offers.length} mẫu do đã tồn tại hoặc trùng trong 20 ngày gần nhất, chuyển shop tiếp...`;
+        await updateMochiShopMeta(shopUrl, {
+          lastScannedAt: toVietnamIsoString(new Date()),
+          ...(shopNameHere ? { shopName: shopNameHere } : {}),
+          lastPassedCount: 0,
+          lastScannedCount: totalScannedHere
+        }).catch(() => {});
+        scanState.message = `Shop ${sIdx + 1}/${selectedShops.length}: đã quét ${shopScanRes.pagesVisited} trang và bỏ qua toàn bộ ${totalScannedHere} mẫu trùng 20 ngày, chuyển shop tiếp...`;
         continue;
       }
 
       const poolForAi = uniqueOffers;
+      const remainingDraftBudget = maxDraftsPerRun > 0 ? Math.max(0, maxDraftsPerRun - scanState.createdDraftsCount) : topPerShop;
+      const effectiveTopForShop = Math.min(topPerShop, remainingDraftBudget);
 
       scanState.phase = 'AI_SCORING';
-      const skipDupHint = skippedDupHere > 0 ? ` (đã bỏ qua ${skippedDupHere} mẫu trùng)` : '';
-      scanState.message = `Đang chấm điểm ${poolForAi.length} sản phẩm mới bằng Gemini${skipDupHint} (Shop ${sIdx + 1}/${config.shopUrls.length})...`;
-      const scoreLabel = `Đang chấm điểm ${poolForAi.length} sản phẩm bằng Gemini (Shop ${sIdx + 1}/${config.shopUrls.length})`;
-      const { picks, modelUsed } = await score1688OffersWithGemini(poolForAi, config.criteria, apiKey, topPerShop, scoreLabel);
+      const skipDupHint = skippedDupHere > 0 ? ` (đã bỏ qua ${skippedDupHere} mẫu trùng sau ${shopScanRes.pagesVisited} trang)` : '';
+      scanState.message = `Đang chấm điểm ${poolForAi.length} sản phẩm mới kèm ảnh bằng Gemini${skipDupHint} (Shop ${sIdx + 1}/${selectedShops.length})...`;
+      const scoreLabel = `Đang chấm điểm ${poolForAi.length} sản phẩm kèm ảnh bằng Gemini (Shop ${sIdx + 1}/${selectedShops.length})`;
+      const { picks, modelUsed, rejectedCount, rejectedDetails, error: scoreErr } = await score1688OffersWithGemini(
+        poolForAi,
+        config.criteria,
+        apiKey,
+        effectiveTopForShop,
+        scoreLabel,
+        {
+          ctx,
+          batchSize: MOCHI_AI_SCORE_BATCH_SIZE,
+          shopIndex: sIdx + 1,
+          onEarlyStop: ({ message }) => {
+            scanState.message = message;
+          }
+        }
+      );
+      if (rejectedCount > 0) {
+        console.log(
+          `[mochi:scan] Shop ${sIdx + 1}: đạt tiêu chí ${picks.length}/${poolForAi.length} mẫu (đã loại ${rejectedCount} mẫu không đạt tiêu chí${scoreErr ? `, lỗi AI: ${scoreErr}` : ''}).`
+        );
+        const rejLines = formatRejectedOfferLogLines(sIdx + 1, rejectedDetails, 20);
+        for (const rl of rejLines) {
+          console.log(rl);
+        }
+      }
+      if (!picks.length) {
+        await updateMochiShopMeta(shopUrl, {
+          lastScannedAt: toVietnamIsoString(new Date()),
+          ...(shopNameHere ? { shopName: shopNameHere } : {}),
+          lastPassedCount: 0,
+          lastScannedCount: totalScannedHere
+        }).catch(() => {});
+        scanState.message = scoreErr
+          ? `Shop ${sIdx + 1}/${selectedShops.length}: lỗi chấm điểm AI (${scoreErr}) — bỏ qua ${poolForAi.length} mẫu (không tạo DRAFT fallback), chuyển shop tiếp...`
+          : `Shop ${sIdx + 1}/${selectedShops.length}: 0/${poolForAi.length} mẫu đạt tiêu chí (đã loại ${rejectedCount} mẫu không đạt), chuyển shop tiếp...`;
+        continue;
+      }
       scanState.selectedCount += picks.length;
+      if (rejectedCount > 0) {
+        scanState.message = `Shop ${sIdx + 1}/${selectedShops.length}: chọn ${picks.length}/${poolForAi.length} mẫu đạt tiêu chí (đã loại ${rejectedCount} mẫu không đạt)...`;
+      }
 
       for (let pIdx = 0; pIdx < picks.length; pIdx++) {
         if (scanStopRequested) break;
+        if (maxDraftsPerRun > 0 && scanState.createdDraftsCount >= maxDraftsPerRun) {
+          break;
+        }
         const { offer, score, isFullSet: scoreIsFullSet, reason } = picks[pIdx];
         scanState.phase = 'FETCHING_DETAIL';
         scanState.message = `Đang bóc chi tiết & tải ảnh mẫu ${pIdx + 1}/${picks.length} (ID ${offer.offerId}, AI ${score}/100)...`;
 
         await humanPause(2200, 4200);
-        const detail = await scrape1688ProductDetail(page, offer);
+        const detail = await scrape1688ProductDetail(page, offer, costOptions);
+
+        // Lop B: Gemini phan loai SKU (MAIN_SET_FULL / MAIN_ITEM / DECOY_OR_ACCESSORY) cho Top 1-3 co >= 2 bien the
+        if (
+          detail &&
+          detail.variantAnalysis &&
+          Array.isArray(detail.variantAnalysis.allGroups) &&
+          detail.variantAnalysis.allGroups.length >= 2 &&
+          apiKey
+        ) {
+          scanState.message = `Đang dùng Gemini Vision phân loại biến thể mẫu ${pIdx + 1}/${picks.length} (ID ${offer.offerId})...`;
+          const refinedAnalysis = await classifyVariantsWithGeminiVision(ctx, detail, apiKey, {
+            contextLabel: `Gemini Vision phân loại biến thể mẫu ${offer.offerId}`,
+            costOptions
+          });
+          if (refinedAnalysis) {
+            const prevIdx =
+              detail.variantAnalysis.preferredVariant && Number.isInteger(detail.variantAnalysis.preferredVariant.variantIndex)
+                ? detail.variantAnalysis.preferredVariant.variantIndex
+                : null;
+            detail.variantAnalysis = refinedAnalysis;
+            if (refinedAnalysis.mainPrice > 0) {
+              detail.priceNdt = refinedAnalysis.mainPrice;
+            }
+            const nextIdx =
+              refinedAnalysis.preferredVariant && Number.isInteger(refinedAnalysis.preferredVariant.variantIndex)
+                ? refinedAnalysis.preferredVariant.variantIndex
+                : null;
+            if (nextIdx !== null && nextIdx !== prevIdx) {
+              const vBtns = page.locator(
+                '.module-od-sku-selection button.sku-filter-button, .module-od-sku-selection .transverse-filter button, .module-od-sku-selection [class*="prop-item"]'
+              );
+              await vBtns.nth(nextIdx).click({ timeout: 2500 }).catch(() => {});
+              await sleep(350);
+            }
+          }
+        }
 
         // Kiem tra gia goc + phi ship noi dia Trung cho 1 sp tren trang thanh toan 1688 (chi cho Top 1-3 AI chon)
         scanState.phase = 'CHECKING_SHIPPING';
@@ -3030,7 +4482,8 @@ async function runMochiScan1688(options = {}) {
         const finalSplitPricing = splitSetMeta
           ? calculateMochiSplitPricing(splitSetMeta.items, {
               ship1688Ndt: ship1688ForSplit,
-              fullsetDiscountVnd: 10000
+              fullsetDiscountVnd: 10000,
+              ...costOptions
             })
           : null;
         const savedPrice1688Ndt =
@@ -3042,20 +4495,14 @@ async function runMochiScan1688(options = {}) {
             ? Number(finalSplitPricing.items.reduce((s, it) => s + it.baseNdt, 0).toFixed(2))
             : (checkoutPricing ? checkoutPricing.basePrice1688Ndt : null);
         const savedShip1688Ndt = checkoutPricing ? checkoutPricing.ship1688Ndt : null;
+        const savedQuantity =
+          finalSplitPricing && finalSplitPricing.enabled ? finalSplitPricing.items.length : 1;
         const savedPriceNote =
           finalSplitPricing && finalSplitPricing.enabled
-            ? 'Bán tách món: ' +
-              finalSplitPricing.items
-                .map((it) =>
-                  it.shipNdt > 0
-                    ? `${it.label} (${it.baseNdt} + ${it.shipNdt} ship = ${it.totalNdt} NDT)`
-                    : `${it.label} ${it.totalNdt} NDT`
-                )
-                .join(' + ') +
-              ` → ${finalSplitPricing.priceLine}`
+            ? formatMochiSplitPriceNote(finalSplitPricing)
             : (detail.variantAnalysis ? detail.variantAnalysis.priceNote : '');
 
-        const cost = calculateMochiCost(savedPrice1688Ndt, 1);
+        const cost = calculateMochiCost(savedPrice1688Ndt, savedQuantity, costOptions);
         const postCode = await generateNextMochiPostCode();
         const keywordFullSet =
           detectIsFullSetFromText(detail.title) || detectIsFullSetFromText(detail.detailTitle);
@@ -3066,9 +4513,11 @@ async function runMochiScan1688(options = {}) {
             postCode,
             title: detail.title,
             price1688Ndt: savedPrice1688Ndt,
-            quantity: 1,
+            quantity: savedQuantity,
             sizeText: finalSizeText,
             criteria: config.criteria,
+            exchangeRateCny: costOptions.exchangeRateCny,
+            fixedMarkupVnd: costOptions.fixedMarkupVnd,
             imagePath: savedImages[0] || '',
             _contextLabel: `Đang viết content AI cho mẫu ${offer.offerId}`
           });
@@ -3079,9 +4528,14 @@ async function runMochiScan1688(options = {}) {
           aiContent = 'Mẫu mới xinh lắm các mom ơi';
         }
 
+        const aiListingType = detail.variantAnalysis && detail.variantAnalysis.listingType ? detail.variantAnalysis.listingType : '';
         const isFullSet =
           finalSplitPricing && finalSplitPricing.enabled
             ? true
+            : aiListingType === 'HAS_FULLSET_SKU'
+            ? true
+            : aiListingType === 'SINGLE_ITEM'
+            ? false
             : keywordFullSet
             ? true
             : (typeof aiIsFullSet === 'boolean' ? aiIsFullSet : Boolean(scoreIsFullSet === true));
@@ -3103,11 +4557,13 @@ async function runMochiScan1688(options = {}) {
           price1688Ndt: savedPrice1688Ndt,
           basePrice1688Ndt: savedBasePrice1688Ndt,
           ship1688Ndt: savedShip1688Ndt,
+          exchangeRateCny: costOptions.exchangeRateCny,
+          fixedMarkupVnd: costOptions.fixedMarkupVnd,
           splitPricing: finalSplitPricing,
           shippingCheckNote: checkoutPricing ? checkoutPricing.shippingCheckNote : '',
           priceNote: savedPriceNote,
           skippedBaitVariants: detail.variantAnalysis ? detail.variantAnalysis.skippedBaitVariants : '',
-          quantity: 1,
+          quantity: savedQuantity,
           sizeText: finalSizeText,
           aiContent,
           finalCaption,
@@ -3126,7 +4582,23 @@ async function runMochiScan1688(options = {}) {
         scanState.createdPostIds.push(draftPost.id);
       }
 
-      if (sIdx < config.shopUrls.length - 1 && !scanStopRequested) {
+      if (!scanStopRequested) {
+        await updateMochiShopMeta(shopUrl, {
+          lastScannedAt: toVietnamIsoString(new Date()),
+          ...(shopNameHere ? { shopName: shopNameHere } : {}),
+          lastPassedCount: picks.length,
+          lastScannedCount: totalScannedHere
+        }).catch(() => {});
+      }
+
+      if (maxDraftsPerRun > 0 && scanState.createdDraftsCount >= maxDraftsPerRun) {
+        const globalMsg = `Đã đạt ngân sách phiên: ${scanState.createdDraftsCount}/${maxDraftsPerRun} bài DRAFT — dừng sớm để tiết kiệm token Gemini.`;
+        console.log(`[mochi:scan] ${globalMsg}`);
+        scanState.message = globalMsg;
+        break;
+      }
+
+      if (sIdx < selectedShops.length - 1 && !scanStopRequested) {
         await humanPause(3000, 5000);
       }
     }
@@ -3134,7 +4606,7 @@ async function runMochiScan1688(options = {}) {
     scanState.phase = 'DONE';
     scanState.finishedAt = new Date().toISOString();
     scanState.lastSummary = {
-      totalShops: config.shopUrls.length,
+      totalShops: selectedShops.length,
       scannedCount: scanState.scannedCount,
       selectedCount: scanState.selectedCount,
       createdDraftsCount: scanState.createdDraftsCount,
@@ -3213,7 +4685,116 @@ function parseCalendarHeaderMonthYear(headerText) {
   return null;
 }
 
-async function fillFacebookGroupSchedulePopup(page, scheduledAtIso) {
+async function findVisibleScheduleButtonInComposer(page, composerDialog = null, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const scope =
+      composerDialog ||
+      page
+        .locator('[role="dialog"]:visible')
+        .filter({ has: page.locator('[contenteditable="true"]') })
+        .last();
+
+    if (await scope.isVisible().catch(() => false)) {
+      // Tang 1: dung chinh xac aria-label nut len lich ben trong modal Tao bai viet dang visible (tranh dialog Thong bao an)
+      const exactBtn = scope
+        .locator(
+          '[role="button"][aria-label="Lên lịch đăng bài"]:visible, ' +
+          '[role="button"][aria-label="Lên lịch bài viết"]:visible, ' +
+          '[role="button"][aria-label="Schedule post"]:visible, ' +
+          '[role="button"][aria-label="Schedule"]:visible'
+        )
+        .first();
+      if (await exactBtn.isVisible().catch(() => false)) {
+        return exactBtn;
+      }
+
+      // Tang 2: khop rong aria-label ben trong composerDialog dang visible
+      const broadBtn = scope
+        .locator(
+          '[role="button"][aria-label*="Lên lịch" i]:visible, ' +
+          '[role="button"][aria-label*="Đặt lịch" i]:visible, ' +
+          '[role="button"][aria-label*="Hẹn giờ" i]:visible, ' +
+          '[role="button"][aria-label*="Schedule" i]:visible'
+        )
+        .first();
+      if (await broadBtn.isVisible().catch(() => false)) {
+        return broadBtn;
+      }
+
+      // Tang 3 (fallback cau truc footer): nut icon [role="button"]:visible nam cung hang ngay ben phai nut Dang / Post
+      const footerRightIdx = await scope
+        .evaluate((dlg) => {
+          const isVis = (el) => {
+            if (!el) return false;
+            const st = window.getComputedStyle(el);
+            if (!st || st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+          const btns = Array.from(dlg.querySelectorAll('[role="button"], button'));
+          const postBtn = btns.find((b) => {
+            if (!isVis(b)) return false;
+            const t = (b.innerText || '').trim();
+            const al = (b.getAttribute('aria-label') || '').trim();
+            return /^(Đăng|Post)$/i.test(t) || /^(Đăng|Post)$/i.test(al);
+          });
+          if (!postBtn) return -1;
+          const pr = postBtn.getBoundingClientRect();
+          for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            if (b === postBtn || !isVis(b)) continue;
+            const br = b.getBoundingClientRect();
+            const sameRow = Math.abs(br.top - pr.top) <= 20 && Math.abs(br.height - pr.height) <= 16;
+            const toRight = br.left >= pr.right - 4 && br.left <= pr.right + 120;
+            if (sameRow && toRight) return i;
+          }
+          return -1;
+        })
+        .catch(() => -1);
+
+      if (footerRightIdx >= 0) {
+        const fallbackBtn = scope.locator('[role="button"], button').nth(footerRightIdx);
+        if (await fallbackBtn.isVisible().catch(() => false)) {
+          return fallbackBtn;
+        }
+      }
+    }
+
+    await page.waitForTimeout(300);
+  }
+
+  // Ghi log chan doan vung footer khi loi de doi chieu nhanh neu Facebook doi DOM
+  try {
+    const diag = await page.evaluate(() => {
+      const isVis = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        if (!st || st.display === 'none' || st.visibility === 'hidden') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const visDlgs = Array.from(document.querySelectorAll('[role="dialog"]')).filter(isVis);
+      const dlg = visDlgs.find((d) => d.querySelector('[contenteditable="true"]')) || visDlgs[visDlgs.length - 1];
+      if (!dlg) return { visibleDialogs: visDlgs.length, buttons: [] };
+      const btns = Array.from(dlg.querySelectorAll('[role="button"], button'))
+        .filter(isVis)
+        .slice(-8)
+        .map((b) => ({
+          aria: b.getAttribute('aria-label'),
+          dis: b.getAttribute('aria-disabled'),
+          txt: (b.innerText || '').trim().slice(0, 40)
+        }));
+      return { visibleDialogs: visDlgs.length, buttons: btns };
+    });
+    console.warn('[mochi:schedule] Khong tim thay nut Len lich trong modal. Footer buttons dump:', JSON.stringify(diag));
+  } catch (_) {}
+
+  throw new Error('Không thấy nút "Lên lịch đăng bài" trong Group Facebook (kiểm tra quyền Admin/Mod của tài khoản).');
+}
+
+async function fillFacebookGroupSchedulePopup(page, scheduledAtIso, composerDialog = null) {
   const parts = parseVietnamDateTimeParts(scheduledAtIso);
   if (!parts) {
     throw new Error(`Thời gian hẹn đăng không hợp lệ: ${scheduledAtIso}`);
@@ -3222,12 +4803,7 @@ async function fillFacebookGroupSchedulePopup(page, scheduledAtIso) {
     throw new Error('Thời gian hẹn đăng đã trôi qua hoặc còn dưới 20 phút (giới hạn Facebook). Hãy bấm "Chia lịch tránh trùng ngày" để cập nhật lại.');
   }
 
-  const openSchedBtn = page
-    .locator('[role="dialog"] [role="button"][aria-label*="Lên lịch" i], [role="dialog"] [role="button"][aria-label*="Schedule" i]')
-    .first();
-  await openSchedBtn.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {
-    throw new Error('Không thấy nút "Lên lịch đăng bài" trong Group Facebook (kiểm tra quyền Admin/Mod của tài khoản).');
-  });
+  const openSchedBtn = await findVisibleScheduleButtonInComposer(page, composerDialog, 15000);
 
   const waitDeadline = Date.now() + 45000;
   while (Date.now() < waitDeadline) {
@@ -3242,14 +4818,14 @@ async function fillFacebookGroupSchedulePopup(page, scheduledAtIso) {
   await openSchedBtn.click({ timeout: 10000 });
   await page.waitForTimeout(1200);
 
-  const comboboxes = page.locator('[role="dialog"] input[type="text"][role="combobox"]');
+  const comboboxes = page.locator('[role="dialog"]:visible input[type="text"][role="combobox"]:visible');
   await comboboxes.nth(1).waitFor({ state: 'visible', timeout: 15000 }).catch(() => {
     throw new Error('Không mở được popup chọn Ngày & Giờ Lên lịch của Facebook Group.');
   });
 
   const dateInput = comboboxes.nth(0);
   const timeInput = page
-    .locator('[role="dialog"] input[type="text"][role="combobox"][aria-haspopup="listbox"]')
+    .locator('[role="dialog"]:visible input[type="text"][role="combobox"][aria-haspopup="listbox"]:visible')
     .first();
 
   // --- BUOC 1: CHON NGAY TREN LICH [role="grid"] ---
@@ -3349,7 +4925,7 @@ async function fillFacebookGroupSchedulePopup(page, scheduledAtIso) {
 
   // --- BUOC 3: XAC NHAN NUT "Lên lịch" / "Schedule" ---
   const confirmBtn = page
-    .locator('[role="dialog"] [role="button"][aria-label="Lên lịch"], [role="dialog"] [role="button"][aria-label="Schedule"]')
+    .locator('[role="dialog"]:visible [role="button"][aria-label="Lên lịch"]:visible, [role="dialog"]:visible [role="button"][aria-label="Schedule"]:visible')
     .last();
   await confirmBtn.waitFor({ state: 'visible', timeout: 10000 });
 
@@ -3477,14 +5053,14 @@ async function runMochiScheduleBatch() {
 
         await uploadImagesToFacebookDialog(page, schedDialog, validImages);
 
-        const { textbox } = await findFacebookComposerDialogAndTextbox(page, 15000);
+        const { dialog: activeDialog, textbox } = await findFacebookComposerDialogAndTextbox(page, 15000);
         await textbox.scrollIntoViewIfNeeded().catch(() => {});
         await textbox.click({ timeout: 10000 });
         await page.waitForTimeout(300);
         await page.keyboard.insertText(caption);
         await page.waitForTimeout(1200);
 
-        const { dateVal, timeVal } = await fillFacebookGroupSchedulePopup(page, post.scheduledAt);
+        const { dateVal, timeVal } = await fillFacebookGroupSchedulePopup(page, post.scheduledAt, activeDialog);
 
         const scheduledCompletedAt = new Date().toISOString();
         const updatedSched = await updateMochiPostStatus(post.id, {
@@ -3578,8 +5154,17 @@ module.exports = {
   startMochiPostInBackground,
   getMochiWorkerStatus,
   getMochiScanStatus,
+  isDecoyOrAccessoryName,
   classify1688SplitPiece,
   detect1688SplitSetFromGroups,
+  applyGeminiVariantClassification,
+  selectShopsForScanRun,
+  runGlobalBudgetShopLoop,
+  collectPaginatedUniqueOffers,
+  formatRejectedOfferLogLines,
+  filterScoredOffersByCriteria,
+  score1688OffersWithGemini,
+  classifyVariantsWithGeminiVision,
   analyze1688SkuVariants,
   formatNormalizedSizes,
   scrape1688ProductDetail,

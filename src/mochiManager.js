@@ -17,6 +17,9 @@ const MOCHI_PROFILE_FB_DIR = path.join(MOCHI_PROFILES_ROOT, 'chrome_profile_fb')
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.jfif']);
 const VALID_STATUSES = new Set(['DRAFT', 'PENDING', 'SCHEDULED', 'DONE', 'FAILED']);
 
+const DEFAULT_EXCHANGE_RATE_CNY = 4000;
+const DEFAULT_FIXED_MARKUP_VND = 70000;
+
 const DEFAULT_MOCHI_CONFIG = Object.freeze({
   fbGroupUrl: '',
   mediaDir: DEFAULT_MOCHI_MEDIA_DIR,
@@ -27,10 +30,19 @@ const DEFAULT_MOCHI_CONFIG = Object.freeze({
   scheduleDefaultTime: '09:00',
   windowEndTime: '21:00',
   scheduleMaxPerDay: 1,
-  scheduleIntervalMinutes: 180
+  scheduleIntervalMinutes: 180,
+  scheduleJitterMinutes: 0,
+  scanLimitPerShop: 15,
+  scanTopPerShop: 2,
+  maxShopsPerRun: 0,
+  maxDraftsPerRun: 0,
+  shopMeta: {},
+  exchangeRateCny: DEFAULT_EXCHANGE_RATE_CNY,
+  fixedMarkupVnd: DEFAULT_FIXED_MARKUP_VND
 });
 
 const mediaHashIndexByDir = new Map();
+let configWriteChain = Promise.resolve();
 let postsWriteChain = Promise.resolve();
 let scheduleHistoryWriteChain = Promise.resolve();
 
@@ -51,17 +63,76 @@ async function writeJsonAtomic(filePath, payload) {
   }
 }
 
-function normalizeShopUrls(raw) {
-  if (Array.isArray(raw)) {
-    return raw.map((u) => String(u || '').trim()).filter(Boolean);
+function normalizeShopUrlKey(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+    const u = new URL(withProto);
+    const host = String(u.hostname || '').toLowerCase().replace(/^www\./, '');
+    if (!host) return s.toLowerCase().replace(/\/+$/, '');
+    if (/\.1688\.com$/i.test(host) && !/^detail\.1688\.com$/i.test(host)) {
+      return `https://${host}/`;
+    }
+    const cleanPath = String(u.pathname || '/').replace(/\/+$/, '') || '/';
+    return `https://${host}${cleanPath}`;
+  } catch (_) {
+    return s.toLowerCase().replace(/\/+$/, '');
   }
-  if (typeof raw === 'string') {
-    return raw
+}
+
+function dedupeShopUrls(raw) {
+  let list = [];
+  if (Array.isArray(raw)) {
+    list = raw.map((u) => String(u || '').trim()).filter(Boolean);
+  } else if (typeof raw === 'string') {
+    list = raw
       .split(/\r?\n/)
       .map((u) => u.trim())
       .filter(Boolean);
   }
-  return [];
+  const seenKeys = new Set();
+  const urls = [];
+  let removedDuplicates = 0;
+  for (const item of list) {
+    const key = normalizeShopUrlKey(item);
+    if (!key) continue;
+    if (seenKeys.has(key)) {
+      removedDuplicates += 1;
+      continue;
+    }
+    seenKeys.add(key);
+    urls.push(key);
+  }
+  return { urls, removedDuplicates };
+}
+
+function normalizeShopUrls(raw) {
+  return dedupeShopUrls(raw).urls;
+}
+
+function normalizeShopMeta(rawMeta) {
+  const out = {};
+  if (!rawMeta || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) return out;
+  for (const [rawKey, val] of Object.entries(rawMeta)) {
+    const key = normalizeShopUrlKey(rawKey);
+    if (!key || !val || typeof val !== 'object') continue;
+    const lastScannedAtRaw = String(val.lastScannedAt || '').trim();
+    const lastScannedAt = lastScannedAtRaw && Number.isFinite(new Date(lastScannedAtRaw).getTime()) ? lastScannedAtRaw : null;
+    const shopName = String(val.shopName || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const lastPassedCount = Number.isFinite(Number(val.lastPassedCount)) && Number(val.lastPassedCount) >= 0 ? Math.floor(Number(val.lastPassedCount)) : 0;
+    const lastScannedCount = Number.isFinite(Number(val.lastScannedCount)) && Number(val.lastScannedCount) >= 0 ? Math.floor(Number(val.lastScannedCount)) : 0;
+    const existing = out[key];
+    if (!existing || (lastScannedAt && (!existing.lastScannedAt || new Date(lastScannedAt).getTime() >= new Date(existing.lastScannedAt).getTime()))) {
+      out[key] = {
+        lastScannedAt,
+        shopName: shopName || (existing ? existing.shopName : ''),
+        lastPassedCount,
+        lastScannedCount
+      };
+    }
+  }
+  return out;
 }
 
 function normalizeTimeHHMM(rawTime, fallback = '09:00') {
@@ -75,10 +146,37 @@ function normalizeTimeHHMM(rawTime, fallback = '09:00') {
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
+function normalizeJitterMinutes(raw) {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(60, Math.max(0, Math.round(n / 5) * 5));
+}
+
+function computeEffectiveGapMinutes(baseGapMinutes, jitterMinutes = 0, rng = Math.random) {
+  const safeBase = Math.max(5, Math.round((Number(baseGapMinutes) || 60) / 5) * 5);
+  const safeJitter = normalizeJitterMinutes(jitterMinutes);
+  if (safeJitter <= 0) return safeBase;
+  const maxSteps = Math.floor(safeJitter / 5);
+  const randomFn = typeof rng === 'function' ? rng : Math.random;
+  const stepOffset = Math.floor(randomFn() * (2 * maxSteps + 1)) - maxSteps;
+  return Math.max(5, safeBase + stepOffset * 5);
+}
+
 function normalizeConfig(raw = {}) {
   const mediaDir = String(raw.mediaDir || '').trim() || DEFAULT_MOCHI_MEDIA_DIR;
   const maxPerDayNum = Math.floor(Number(raw.scheduleMaxPerDay));
   const intervalNum = Math.floor(Number(raw.scheduleIntervalMinutes));
+  const hasRawRate = raw.exchangeRateCny !== undefined && raw.exchangeRateCny !== null && raw.exchangeRateCny !== '';
+  const rateNum = hasRawRate ? Number(raw.exchangeRateCny) : NaN;
+  const hasRawMarkup = raw.fixedMarkupVnd !== undefined && raw.fixedMarkupVnd !== null && raw.fixedMarkupVnd !== '';
+  const markupNum = hasRawMarkup ? Number(raw.fixedMarkupVnd) : NaN;
+  const scanLimitNum = Math.floor(Number(raw.scanLimitPerShop));
+  const scanTopNum = Math.floor(Number(raw.scanTopPerShop));
+  const hasMaxShops = raw.maxShopsPerRun !== undefined && raw.maxShopsPerRun !== null && raw.maxShopsPerRun !== '';
+  const maxShopsNum = hasMaxShops ? Math.floor(Number(raw.maxShopsPerRun)) : NaN;
+  const hasMaxDrafts = raw.maxDraftsPerRun !== undefined && raw.maxDraftsPerRun !== null && raw.maxDraftsPerRun !== '';
+  const maxDraftsNum = hasMaxDrafts ? Math.floor(Number(raw.maxDraftsPerRun)) : NaN;
   return {
     fbGroupUrl: String(raw.fbGroupUrl || '').trim(),
     mediaDir,
@@ -89,7 +187,17 @@ function normalizeConfig(raw = {}) {
     scheduleDefaultTime: normalizeTimeHHMM(raw.scheduleDefaultTime || raw.defaultPostTime, '09:00'),
     windowEndTime: normalizeTimeHHMM(raw.windowEndTime || raw.scheduleWindowEndTime, '21:00'),
     scheduleMaxPerDay: Number.isFinite(maxPerDayNum) && maxPerDayNum >= 1 && maxPerDayNum <= 10 ? maxPerDayNum : 1,
-    scheduleIntervalMinutes: Number.isFinite(intervalNum) && intervalNum >= 15 && intervalNum <= 720 ? intervalNum : 180
+    scheduleIntervalMinutes: Number.isFinite(intervalNum) && intervalNum >= 15 && intervalNum <= 720 ? intervalNum : 180,
+    scheduleJitterMinutes: normalizeJitterMinutes(
+      raw.scheduleJitterMinutes !== undefined ? raw.scheduleJitterMinutes : raw.jitterMinutes
+    ),
+    scanLimitPerShop: Number.isFinite(scanLimitNum) && scanLimitNum >= 1 ? scanLimitNum : 15,
+    scanTopPerShop: Number.isFinite(scanTopNum) && scanTopNum >= 1 && scanTopNum <= 20 ? scanTopNum : 2,
+    maxShopsPerRun: Number.isFinite(maxShopsNum) && maxShopsNum >= 0 ? Math.min(200, maxShopsNum) : 0,
+    maxDraftsPerRun: Number.isFinite(maxDraftsNum) && maxDraftsNum >= 0 ? Math.min(500, maxDraftsNum) : 0,
+    shopMeta: normalizeShopMeta(raw.shopMeta),
+    exchangeRateCny: Number.isFinite(rateNum) && rateNum > 0 ? rateNum : DEFAULT_EXCHANGE_RATE_CNY,
+    fixedMarkupVnd: Number.isFinite(markupNum) && markupNum >= 0 ? Math.round(markupNum) : DEFAULT_FIXED_MARKUP_VND
   };
 }
 
@@ -106,7 +214,14 @@ async function loadMochiConfig() {
   }
 }
 
+function enqueueConfigWrite(fn) {
+  const next = configWriteChain.then(fn, fn);
+  configWriteChain = next.catch(() => {});
+  return next;
+}
+
 async function saveMochiConfig(patch = {}) {
+  return enqueueConfigWrite(async () => {
   const current = await loadMochiConfig();
   const next = { ...current };
 
@@ -114,7 +229,12 @@ async function saveMochiConfig(patch = {}) {
   if (patch.mediaDir !== undefined) {
     next.mediaDir = String(patch.mediaDir || '').trim() || DEFAULT_MOCHI_MEDIA_DIR;
   }
-  if (patch.shopUrls !== undefined) next.shopUrls = normalizeShopUrls(patch.shopUrls);
+  let removedDuplicateShops = 0;
+  if (patch.shopUrls !== undefined) {
+    const deduped = dedupeShopUrls(patch.shopUrls);
+    next.shopUrls = deduped.urls;
+    removedDuplicateShops = deduped.removedDuplicates;
+  }
   if (patch.criteria !== undefined) next.criteria = String(patch.criteria || '').trim();
   if (patch.autoMinimizeBrowser !== undefined) {
     next.autoMinimizeBrowser = Boolean(patch.autoMinimizeBrowser);
@@ -148,6 +268,74 @@ async function saveMochiConfig(patch = {}) {
     const n = Math.floor(Number(incomingInterval));
     if (Number.isFinite(n) && n >= 15 && n <= 720) next.scheduleIntervalMinutes = n;
   }
+  const incomingJitter =
+    patch.scheduleJitterMinutes !== undefined ? patch.scheduleJitterMinutes : patch.jitterMinutes;
+  if (incomingJitter !== undefined) {
+    next.scheduleJitterMinutes = normalizeJitterMinutes(incomingJitter);
+  }
+  if (patch.scanLimitPerShop !== undefined) {
+    const rawStr = String(patch.scanLimitPerShop === null ? '' : patch.scanLimitPerShop).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isInteger(n) || n < 1) {
+      const err = new Error('Số mẫu quét / shop không hợp lệ — vui lòng nhập số nguyên dương (>= 1).');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.scanLimitPerShop = n;
+  }
+  if (patch.scanTopPerShop !== undefined) {
+    const rawStr = String(patch.scanTopPerShop === null ? '' : patch.scanTopPerShop).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isInteger(n) || n < 1 || n > 20) {
+      const err = new Error('Chọn Top AI / shop không hợp lệ — vui lòng nhập số nguyên từ 1 đến 20.');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.scanTopPerShop = n;
+  }
+  if (patch.maxShopsPerRun !== undefined) {
+    const rawStr = String(patch.maxShopsPerRun === null ? '' : patch.maxShopsPerRun).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isInteger(n) || n < 0 || n > 200) {
+      const err = new Error('Tối đa shop / phiên không hợp lệ — vui lòng nhập số nguyên từ 0 đến 200 (0 = tất cả).');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.maxShopsPerRun = n;
+  }
+  if (patch.maxDraftsPerRun !== undefined) {
+    const rawStr = String(patch.maxDraftsPerRun === null ? '' : patch.maxDraftsPerRun).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isInteger(n) || n < 0 || n > 500) {
+      const err = new Error('Đủ DRAFT / phiên dừng không hợp lệ — vui lòng nhập số nguyên từ 0 đến 500 (0 = tất cả).');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.maxDraftsPerRun = n;
+  }
+  if (patch.shopMeta !== undefined && patch.shopMeta && typeof patch.shopMeta === 'object') {
+    next.shopMeta = normalizeShopMeta({ ...(current.shopMeta || {}), ...patch.shopMeta });
+  }
+  if (patch.exchangeRateCny !== undefined) {
+    const rawStr = String(patch.exchangeRateCny === null ? '' : patch.exchangeRateCny).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isFinite(n) || n <= 0) {
+      const err = new Error('Tỉ giá NDT (đ) không hợp lệ — vui lòng nhập số dương lớn hơn 0.');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.exchangeRateCny = n;
+  }
+  if (patch.fixedMarkupVnd !== undefined) {
+    const rawStr = String(patch.fixedMarkupVnd === null ? '' : patch.fixedMarkupVnd).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isFinite(n) || n < 0) {
+      const err = new Error('Cộng cứng (đ) không hợp lệ — vui lòng nhập số lớn hơn hoặc bằng 0.');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.fixedMarkupVnd = Math.round(n);
+  }
 
   if (patch.clearGeminiApiKey === true) {
     next.geminiApiKey = '';
@@ -160,7 +348,39 @@ async function saveMochiConfig(patch = {}) {
 
   const normalized = normalizeConfig(next);
   await writeJsonAtomic(MOCHI_CONFIG_FILE, normalized);
+  if (removedDuplicateShops > 0) {
+    Object.defineProperty(normalized, '_removedDuplicateShops', {
+      value: removedDuplicateShops,
+      enumerable: false
+    });
+  }
   return normalized;
+  });
+}
+
+async function updateMochiShopMeta(shopUrl, patch = {}) {
+  const key = normalizeShopUrlKey(shopUrl);
+  if (!key) return null;
+  return enqueueConfigWrite(async () => {
+    const current = await loadMochiConfig();
+    const existingMap = normalizeShopMeta(current.shopMeta);
+    const prev = existingMap[key] || {
+      lastScannedAt: null,
+      shopName: '',
+      lastPassedCount: 0,
+      lastScannedCount: 0
+    };
+    const mergedEntry = {
+      lastScannedAt: patch.lastScannedAt !== undefined ? patch.lastScannedAt : prev.lastScannedAt,
+      shopName: patch.shopName !== undefined && String(patch.shopName).trim() ? String(patch.shopName).trim() : prev.shopName,
+      lastPassedCount: patch.lastPassedCount !== undefined ? patch.lastPassedCount : prev.lastPassedCount,
+      lastScannedCount: patch.lastScannedCount !== undefined ? patch.lastScannedCount : prev.lastScannedCount
+    };
+    const nextMeta = normalizeShopMeta({ ...existingMap, [key]: mergedEntry });
+    const normalized = normalizeConfig({ ...current, shopMeta: nextMeta });
+    await writeJsonAtomic(MOCHI_CONFIG_FILE, normalized);
+    return normalized.shopMeta[key] || null;
+  });
 }
 
 function maskApiKey(key) {
@@ -217,11 +437,41 @@ function sanitizeConfigForUi(config) {
     scheduleDefaultTime: config.scheduleDefaultTime || '09:00',
     scheduleMaxPerDay: config.scheduleMaxPerDay || 1,
     scheduleIntervalMinutes: config.scheduleIntervalMinutes || 180,
+    scheduleJitterMinutes: normalizeJitterMinutes(config.scheduleJitterMinutes),
     defaultPostTime: config.scheduleDefaultTime || '09:00',
     windowEndTime: config.windowEndTime || '21:00',
     scheduleWindowEndTime: config.windowEndTime || '21:00',
     maxPostsPerDay: config.scheduleMaxPerDay || 1,
     minGapMinutes: config.scheduleIntervalMinutes || 180,
+    jitterMinutes: normalizeJitterMinutes(config.scheduleJitterMinutes),
+    scanLimitPerShop:
+      Number.isInteger(Number(config.scanLimitPerShop)) && Number(config.scanLimitPerShop) >= 1
+        ? Number(config.scanLimitPerShop)
+        : 15,
+    scanTopPerShop:
+      Number.isInteger(Number(config.scanTopPerShop)) && Number(config.scanTopPerShop) >= 1 && Number(config.scanTopPerShop) <= 20
+        ? Number(config.scanTopPerShop)
+        : 2,
+    maxShopsPerRun:
+      Number.isInteger(Number(config.maxShopsPerRun)) && Number(config.maxShopsPerRun) >= 0
+        ? Math.min(200, Number(config.maxShopsPerRun))
+        : 0,
+    maxDraftsPerRun:
+      Number.isInteger(Number(config.maxDraftsPerRun)) && Number(config.maxDraftsPerRun) >= 0
+        ? Math.min(500, Number(config.maxDraftsPerRun))
+        : 0,
+    shopMeta: normalizeShopMeta(config.shopMeta),
+    exchangeRateCny:
+      Number.isFinite(Number(config.exchangeRateCny)) && Number(config.exchangeRateCny) > 0
+        ? Number(config.exchangeRateCny)
+        : DEFAULT_EXCHANGE_RATE_CNY,
+    fixedMarkupVnd:
+      config.fixedMarkupVnd !== undefined &&
+      config.fixedMarkupVnd !== null &&
+      Number.isFinite(Number(config.fixedMarkupVnd)) &&
+      Number(config.fixedMarkupVnd) >= 0
+        ? Math.round(Number(config.fixedMarkupVnd))
+        : DEFAULT_FIXED_MARKUP_VND,
     hasOwnGeminiApiKey: Boolean(config.geminiApiKey),
     geminiApiKeyMasked: maskApiKey(config.geminiApiKey),
     hasEffectiveGeminiApiKey: Boolean(effective.apiKey),
@@ -234,22 +484,38 @@ function formatVnd(amount) {
   return `${rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}đ`;
 }
 
-function calculateMochiCost(price1688Ndt, quantity = 1) {
+function resolveMochiCostOptions(options = {}) {
+  const rawRate =
+    options && options.exchangeRateCny !== undefined && options.exchangeRateCny !== null && options.exchangeRateCny !== ''
+      ? Number(options.exchangeRateCny)
+      : NaN;
+  const exchangeRateCny = Number.isFinite(rawRate) && rawRate > 0 ? rawRate : DEFAULT_EXCHANGE_RATE_CNY;
+  const hasMarkup =
+    options && options.fixedMarkupVnd !== undefined && options.fixedMarkupVnd !== null && options.fixedMarkupVnd !== '';
+  const rawMarkup = hasMarkup ? Number(options.fixedMarkupVnd) : NaN;
+  const fixedMarkupVnd = Number.isFinite(rawMarkup) && rawMarkup >= 0 ? Math.round(rawMarkup) : DEFAULT_FIXED_MARKUP_VND;
+  return { exchangeRateCny, fixedMarkupVnd };
+}
+
+function calculateMochiCost(price1688Ndt, quantity = 1, options = {}) {
   const parsedNdt = Number(price1688Ndt);
   const safeNdt = Number.isFinite(parsedNdt) && parsedNdt >= 0 ? parsedNdt : 0;
   const parsedQty = Number(quantity);
   const safeQty = Number.isFinite(parsedQty) && parsedQty >= 1 ? Math.floor(parsedQty) : 1;
+  const { exchangeRateCny, fixedMarkupVnd } = resolveMochiCostOptions(options);
   const shipVnVnd = safeQty <= 1 ? 15000 : 30000;
-  const baseVnd = Math.round(safeNdt * 4000);
-  const marginVnd = 50000;
+  const baseVnd = Math.round(safeNdt * exchangeRateCny);
+  const marginVnd = fixedMarkupVnd;
   const costVnd = baseVnd + shipVnVnd + marginVnd;
   return {
     price1688Ndt: safeNdt,
     quantity: safeQty,
-    rate: 4000,
+    rate: exchangeRateCny,
+    exchangeRateCny,
     baseVnd,
     shipVnVnd,
     marginVnd,
+    fixedMarkupVnd,
     costVnd,
     costFormatted: formatVnd(costVnd)
   };
@@ -257,9 +523,11 @@ function calculateMochiCost(price1688Ndt, quantity = 1) {
 
 function getSplitItemSortOrder(label = '') {
   const s = String(label || '').trim().toLowerCase();
-  if (s === 'quần' || s === 'quan' || s === 'váy' || s === 'vay') return 0;
-  if (s === 'áo' || s === 'ao') return 1;
-  return 2;
+  if (/áo\s*khoác|ao\s*khoac|áo\s*gile|ao\s*gile|áo\s*ngoài|ao\s*ngoai|khoác|gile|ghi[\s-]?lê/.test(s)) return 0;
+  if (/áo\s*(?:mặc\s*)?trong|ao\s*(?:mac\s*)?trong|áo\s*giữ\s*nhiệt|ao\s*giu\s*nhiet|áo\s*lót|ao\s*lot/.test(s)) return 2;
+  if (/^(?:áo|ao)(?:\s|$)|áo\s*len|ao\s*len|áo\s*nỉ|ao\s*ni|áo\s*thun|ao\s*thun|áo\s*sơ\s*mi|ao\s*so\s*mi/.test(s)) return 1;
+  if (/váy|vay|yếm|yem|quần|quan/.test(s)) return 3;
+  return 4;
 }
 
 function calculateMochiSplitPricing(rawItems = [], options = {}) {
@@ -272,6 +540,7 @@ function calculateMochiSplitPricing(rawItems = [], options = {}) {
     Number(options.ship1688Ndt) >= 0
       ? Number(Number(options.ship1688Ndt).toFixed(2))
       : 0;
+  const { exchangeRateCny, fixedMarkupVnd } = resolveMochiCostOptions(options);
   const discountVnd =
     options &&
     options.fullsetDiscountVnd !== undefined &&
@@ -299,10 +568,11 @@ function calculateMochiSplitPricing(rawItems = [], options = {}) {
       Number(raw.shipNdt) >= 0;
     const shipNdt = hasOwnShip ? Number(Number(raw.shipNdt).toFixed(2)) : defaultShipNdt;
     const totalNdt = Number((baseNdt + shipNdt).toFixed(2));
-    const singleCost = calculateMochiCost(totalNdt, 1);
+    const singleCost = calculateMochiCost(totalNdt, 1, { exchangeRateCny, fixedMarkupVnd });
     const priceK = Math.round(singleCost.costVnd / 1000);
     computed.push({
       label,
+      category: String(raw.category || '').trim(),
       variantName: String(raw.variantName || raw.color || '').trim(),
       baseNdt,
       shipNdt,
@@ -324,27 +594,58 @@ function calculateMochiSplitPricing(rawItems = [], options = {}) {
     0,
     computed.reduce((sum, it) => sum + it.costVnd, 0) - discountVnd
   );
-  const priceLine =
-    computed.map((it) => `${it.label} #${it.priceK}k`).join(', ') + `, Fullset #${fullsetPriceK}k`;
+  const itemsLine = computed.map((it) => `${it.label} #${it.priceK}k`).join(' · ');
+  const fullsetLine =
+    computed.length >= 3
+      ? `Fullset ${computed.length} món #${fullsetPriceK}k`
+      : `Fullset #${fullsetPriceK}k`;
+  const priceLine = `${itemsLine}\n${fullsetLine}`;
 
   return {
     enabled: true,
     items: computed,
+    itemsCount: computed.length,
+    pieceCount: computed.length,
+    exchangeRateCny,
+    fixedMarkupVnd,
     fullsetDiscountVnd: discountVnd,
     fullsetPriceK,
     fullsetCostVnd,
     rawFullsetCostVnd,
+    itemsLine,
+    fullsetLine,
     priceLine
   };
 }
 
-function normalizeSplitPricing(raw) {
+function formatMochiSplitPriceNote(splitPricing) {
+  if (!splitPricing || !splitPricing.enabled || !Array.isArray(splitPricing.items) || splitPricing.items.length < 2) {
+    return '';
+  }
+  return (
+    'Bán tách món: ' +
+    splitPricing.items
+      .map((it) =>
+        it.shipNdt > 0
+          ? `${it.label} (${it.baseNdt} + ${it.shipNdt} ship = ${it.totalNdt} NDT)`
+          : `${it.label} ${it.totalNdt} NDT`
+      )
+      .join(' + ') +
+    ` → ${splitPricing.itemsLine} | ${splitPricing.fullsetLine}`
+  );
+}
+
+function normalizeSplitPricing(raw, options = {}) {
   if (!raw || typeof raw !== 'object' || raw.enabled !== true || !Array.isArray(raw.items) || raw.items.length < 2) {
     return null;
   }
+  const hasOptRate = options && options.exchangeRateCny !== undefined && options.exchangeRateCny !== null;
+  const hasOptMarkup = options && options.fixedMarkupVnd !== undefined && options.fixedMarkupVnd !== null;
   return calculateMochiSplitPricing(raw.items, {
     ship1688Ndt: 0,
-    fullsetDiscountVnd: raw.fullsetDiscountVnd
+    fullsetDiscountVnd: raw.fullsetDiscountVnd,
+    exchangeRateCny: hasOptRate ? options.exchangeRateCny : raw.exchangeRateCny,
+    fixedMarkupVnd: hasOptMarkup ? options.fixedMarkupVnd : raw.fixedMarkupVnd
   });
 }
 
@@ -447,11 +748,50 @@ function buildMochiCaption({ postCode = '', aiContent = '', sizeText = '', costV
   return lines.join('\n');
 }
 
-function normalizePostRecord(raw = {}) {
-  const cost = calculateMochiCost(raw.price1688Ndt, raw.quantity);
-  const splitPricing = normalizeSplitPricing(raw.splitPricing);
+function normalizePostRecord(raw = {}, costOptions = null) {
+  const statusUpper = String(raw.status || 'DRAFT').toUpperCase();
+  const status = VALID_STATUSES.has(statusUpper) ? statusUpper : 'DRAFT';
+  const isLockedPost = status === 'SCHEDULED' || status === 'DONE';
+
+  const recordCostOpts = {
+    exchangeRateCny:
+      costOptions && costOptions.exchangeRateCny !== undefined
+        ? costOptions.exchangeRateCny
+        : raw.exchangeRateCny !== undefined
+        ? raw.exchangeRateCny
+        : raw.splitPricing && raw.splitPricing.exchangeRateCny !== undefined
+        ? raw.splitPricing.exchangeRateCny
+        : undefined,
+    fixedMarkupVnd:
+      costOptions && costOptions.fixedMarkupVnd !== undefined
+        ? costOptions.fixedMarkupVnd
+        : raw.fixedMarkupVnd !== undefined
+        ? raw.fixedMarkupVnd
+        : raw.splitPricing && raw.splitPricing.fixedMarkupVnd !== undefined
+        ? raw.splitPricing.fixedMarkupVnd
+        : undefined
+  };
+
+  const cost = calculateMochiCost(raw.price1688Ndt, raw.quantity, recordCostOpts);
+  const hasStoredSplit = Boolean(
+    raw.splitPricing &&
+      raw.splitPricing.enabled === true &&
+      Array.isArray(raw.splitPricing.items) &&
+      raw.splitPricing.items.length >= 2 &&
+      Number.isFinite(Number(raw.splitPricing.fullsetCostVnd))
+  );
+  // Bao ve gia cac bai da len lich / da dang (SCHEDULED/DONE): tuyet doi khong tu dong tinh lai ghi de gia cu
+  const splitPricing = isLockedPost && hasStoredSplit
+    ? raw.splitPricing
+    : normalizeSplitPricing(raw.splitPricing, recordCostOpts);
   const hasSplitPricing = Boolean(splitPricing && splitPricing.enabled);
-  const effectiveCostVnd = hasSplitPricing ? splitPricing.fullsetCostVnd : cost.costVnd;
+  const storedCostNum = Number(raw.costVnd);
+  const effectiveCostVnd =
+    isLockedPost && Number.isFinite(storedCostNum) && storedCostNum > 0
+      ? Math.round(storedCostNum)
+      : hasSplitPricing
+      ? splitPricing.fullsetCostVnd
+      : cost.costVnd;
   const postCode = String(raw.postCode || '').trim();
   const isFullSet = hasSplitPricing ? true : (typeof raw.isFullSet === 'boolean' ? raw.isFullSet : false);
   const aiContent = String(raw.aiContent || '').trim();
@@ -459,8 +799,6 @@ function normalizePostRecord(raw = {}) {
   const finalCaption =
     String(raw.finalCaption || '').trim() ||
     buildMochiCaption({ postCode, aiContent, sizeText, costVnd: effectiveCostVnd, isFullSet, splitPricing });
-  const statusUpper = String(raw.status || 'DRAFT').toUpperCase();
-  const status = VALID_STATUSES.has(statusUpper) ? statusUpper : 'DRAFT';
   const images = Array.isArray(raw.images)
     ? raw.images.map((p) => String(p || '').trim()).filter(Boolean)
     : [];
@@ -478,7 +816,11 @@ function normalizePostRecord(raw = {}) {
   const ship1688Ndt =
     Number.isFinite(parsedShipNdt) && parsedShipNdt >= 0 ? Number(parsedShipNdt.toFixed(2)) : null;
   const shippingCheckNote = String(raw.shippingCheckNote || '').trim();
-  const priceNote = String(raw.priceNote || '').trim();
+  const rawPriceNote = String(raw.priceNote || '').trim();
+  const priceNote =
+    !isLockedPost && hasSplitPricing && (!rawPriceNote || /^Bán tách món\b/i.test(rawPriceNote))
+      ? formatMochiSplitPriceNote(splitPricing)
+      : rawPriceNote;
   const skippedBaitVariants = String(raw.skippedBaitVariants || '').trim();
 
   return {
@@ -495,6 +837,8 @@ function normalizePostRecord(raw = {}) {
     quantity: cost.quantity,
     shipVnVnd: cost.shipVnVnd,
     costVnd: effectiveCostVnd,
+    ...(recordCostOpts.exchangeRateCny !== undefined ? { exchangeRateCny: cost.exchangeRateCny } : {}),
+    ...(recordCostOpts.fixedMarkupVnd !== undefined ? { fixedMarkupVnd: cost.fixedMarkupVnd } : {}),
     splitPricing,
     sizeText,
     aiContent,
@@ -502,7 +846,11 @@ function normalizePostRecord(raw = {}) {
     images,
     status,
     createdAt: raw.createdAt || new Date().toISOString(),
-    scheduledAt: String(raw.scheduledAt || '').trim() || null,
+    scheduledAt: (() => {
+      const rawSched = String(raw.scheduledAt || '').trim();
+      if (!rawSched) return null;
+      return ceilTo5MinutesIso(rawSched) || rawSched;
+    })(),
     scheduledCompletedAt: raw.scheduledCompletedAt || null,
     postedAt: raw.postedAt || null,
     errorMessage: String(raw.errorMessage || '').trim(),
@@ -535,6 +883,7 @@ function enqueuePostsWrite(fn) {
 
 async function upsertMochiPost(input = {}) {
   return enqueuePostsWrite(async () => {
+    const config = await loadMochiConfig();
     const posts = await readMochiPosts();
     const existingIdx = input.id ? posts.findIndex((p) => p.id === input.id) : -1;
     const prev = existingIdx >= 0 ? posts[existingIdx] : null;
@@ -544,16 +893,16 @@ async function upsertMochiPost(input = {}) {
     let resolvedFinalCaption = input.finalCaption !== undefined ? input.finalCaption : (prev ? prev.finalCaption : '');
 
     if (resolvedScheduledAt) {
-      const parsedSched = new Date(resolvedScheduledAt);
-      if (Number.isFinite(parsedSched.getTime())) {
-        resolvedScheduledAt = toVietnamIsoString(parsedSched);
-        const targetPrefix = getVietnamDatePrefix(parsedSched).toUpperCase();
+      const ceiledSched = ceilTo5Minutes(resolvedScheduledAt);
+      if (ceiledSched) {
+        resolvedScheduledAt = toVietnamIsoString(ceiledSched);
+        const targetPrefix = getVietnamDatePrefix(ceiledSched).toUpperCase();
         if (!resolvedPostCode.toUpperCase().startsWith(targetPrefix)) {
           const scheduleHistory = await readMochiScheduleHistory(posts);
           const otherActivePosts = (existingIdx >= 0 ? posts.filter((_, i) => i !== existingIdx) : posts).filter(
             (p) => p && (p.status === 'DONE' || p.status === 'SCHEDULED' || (p.status === 'PENDING' && p.scheduledAt))
           );
-          resolvedPostCode = getNextMochiPostCode([...scheduleHistory, ...otherActivePosts], parsedSched);
+          resolvedPostCode = getNextMochiPostCode([...scheduleHistory, ...otherActivePosts], ceiledSched);
           if (resolvedFinalCaption) {
             resolvedFinalCaption = syncCaptionFirstLinePostCode(resolvedFinalCaption, resolvedPostCode);
           }
@@ -568,24 +917,46 @@ async function upsertMochiPost(input = {}) {
       input.ship1688Ndt === undefined &&
       Math.abs(Number(input.price1688Ndt) - Number(prev.price1688Ndt)) > 0.005;
 
-    const merged = normalizePostRecord({
-      ...(prev || {}),
-      ...input,
-      ...(manualPriceOverride
-        ? {
-            basePrice1688Ndt: null,
-            ship1688Ndt: null,
-            ...(input.splitPricing === undefined ? { splitPricing: null } : {})
-          }
-        : {}),
-      postCode: resolvedPostCode,
-      scheduledAt: resolvedScheduledAt,
-      finalCaption: resolvedFinalCaption,
-      id: prev ? prev.id : input.id || undefined,
-      createdAt: prev ? prev.createdAt : new Date().toISOString(),
-      postedAt: input.postedAt !== undefined ? input.postedAt : prev ? prev.postedAt : null,
-      errorMessage: input.errorMessage !== undefined ? input.errorMessage : prev ? prev.errorMessage : ''
-    });
+    const targetStatus = String((input.status !== undefined ? input.status : prev && prev.status) || 'DRAFT').toUpperCase();
+    const isLockedTarget = targetStatus === 'SCHEDULED' || targetStatus === 'DONE';
+    const upsertCostOpts = isLockedTarget
+      ? null
+      : {
+          exchangeRateCny:
+            input.exchangeRateCny !== undefined
+              ? input.exchangeRateCny
+              : prev && prev.exchangeRateCny !== undefined && !manualPriceOverride
+              ? prev.exchangeRateCny
+              : config.exchangeRateCny,
+          fixedMarkupVnd:
+            input.fixedMarkupVnd !== undefined
+              ? input.fixedMarkupVnd
+              : prev && prev.fixedMarkupVnd !== undefined && !manualPriceOverride
+              ? prev.fixedMarkupVnd
+              : config.fixedMarkupVnd
+        };
+
+    const merged = normalizePostRecord(
+      {
+        ...(prev || {}),
+        ...input,
+        ...(manualPriceOverride
+          ? {
+              basePrice1688Ndt: null,
+              ship1688Ndt: null,
+              ...(input.splitPricing === undefined ? { splitPricing: null } : {})
+            }
+          : {}),
+        postCode: resolvedPostCode,
+        scheduledAt: resolvedScheduledAt,
+        finalCaption: resolvedFinalCaption,
+        id: prev ? prev.id : input.id || undefined,
+        createdAt: prev ? prev.createdAt : new Date().toISOString(),
+        postedAt: input.postedAt !== undefined ? input.postedAt : prev ? prev.postedAt : null,
+        errorMessage: input.errorMessage !== undefined ? input.errorMessage : prev ? prev.errorMessage : ''
+      },
+      upsertCostOpts
+    );
 
     if (existingIdx >= 0) {
       posts[existingIdx] = merged;
@@ -648,6 +1019,20 @@ function toVietnamIsoString(date = new Date()) {
   const hh = String(vn.getUTCHours()).padStart(2, '0');
   const mi = String(vn.getUTCMinutes()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}T${hh}:${mi}:00+07:00`;
+}
+
+function ceilTo5Minutes(isoOrDate) {
+  if (isoOrDate === null || isoOrDate === undefined || isoOrDate === '') return null;
+  const ms = isoOrDate instanceof Date ? isoOrDate.getTime() : new Date(isoOrDate).getTime();
+  if (!Number.isFinite(ms)) return null;
+  const FIVE_MIN_MS = 5 * 60 * 1000;
+  const ceiledMs = Math.ceil(ms / FIVE_MIN_MS) * FIVE_MIN_MS;
+  return new Date(ceiledMs);
+}
+
+function ceilTo5MinutesIso(isoOrDate) {
+  const d = ceilTo5Minutes(isoOrDate);
+  return d ? toVietnamIsoString(d) : '';
 }
 
 function getVietnamDateKey(isoOrDate) {
@@ -833,6 +1218,7 @@ function buildOccupiedScheduleState(existingPosts = [], targetIdxSet = new Set()
   const daySlotMinutes = new Map();
   const codeTrackingRecords = [];
   const seenPostIds = new Set();
+  let latestOccupiedMs = null;
 
   // (a) Cac ban ghi da len lich/dang thanh cong luu ben vung trong mochi-schedule-history.json
   for (const h of Array.isArray(scheduleHistory) ? scheduleHistory : []) {
@@ -851,6 +1237,10 @@ function buildOccupiedScheduleState(existingPosts = [], targetIdxSet = new Set()
     if (mins !== null) {
       if (!daySlotMinutes.has(key)) daySlotMinutes.set(key, []);
       daySlotMinutes.get(key).push(mins);
+    }
+    const hMs = h.scheduledAt ? new Date(h.scheduledAt).getTime() : NaN;
+    if (Number.isFinite(hMs) && (latestOccupiedMs === null || hMs > latestOccupiedMs)) {
+      latestOccupiedMs = hMs;
     }
   }
 
@@ -892,9 +1282,13 @@ function buildOccupiedScheduleState(existingPosts = [], targetIdxSet = new Set()
       if (!daySlotMinutes.has(key)) daySlotMinutes.set(key, []);
       daySlotMinutes.get(key).push(mins);
     }
+    const refMs = refTime instanceof Date ? refTime.getTime() : new Date(refTime).getTime();
+    if (Number.isFinite(refMs) && (latestOccupiedMs === null || refMs > latestOccupiedMs)) {
+      latestOccupiedMs = refMs;
+    }
   }
 
-  return { dayCounts, daySlotMinutes, codeTrackingRecords };
+  return { dayCounts, daySlotMinutes, codeTrackingRecords, latestOccupiedMs };
 }
 
 function findNextAvailableSlot({
@@ -966,10 +1360,14 @@ function computeAutoSchedulePlan(existingPosts = [], options = {}) {
   const maxAllowedMinOfDay = Math.min(23 * 60 + 55, endHour * 60 + endMinPart);
   const maxPostsPerDay = Math.max(1, Math.min(10, Math.floor(Number(options.maxPostsPerDay) || 1)));
   const intervalMinutes = Math.max(15, Math.min(720, Math.floor(Number(options.intervalMinutes) || 180)));
+  const jitterMinutes = normalizeJitterMinutes(
+    options.jitterMinutes !== undefined ? options.jitterMinutes : options.scheduleJitterMinutes
+  );
+  const rng = typeof options.rng === 'function' ? options.rng : Math.random;
   const reschedulePending = Boolean(options.reschedulePending);
   const nowMs = options.now instanceof Date ? options.now.getTime() : Date.now();
-  // Facebook Group Schedule yeu cau thoi gian hen cach hien tai toi thieu 20 phut
-  const minValidMs = nowMs + 20 * 60 * 1000;
+  // Dem toi thieu 60 phut (lam tron len boi 5 phut) cho bai dau tien gan hien tai nhat
+  const minValidMs = ceilTo5Minutes(nowMs + 60 * 60 * 1000).getTime();
 
   const [baseHour, baseMin] = defaultTime.split(':').map(Number);
 
@@ -992,18 +1390,28 @@ function computeAutoSchedulePlan(existingPosts = [], options = {}) {
   }
 
   const scheduleHistory = Array.isArray(options.scheduleHistory) ? options.scheduleHistory : [];
-  const { dayCounts, daySlotMinutes, codeTrackingRecords } = buildOccupiedScheduleState(
+  const { dayCounts, daySlotMinutes, codeTrackingRecords, latestOccupiedMs } = buildOccupiedScheduleState(
     cloned,
     targetIdxSet,
     scheduleHistory
   );
 
-  // Ngay hom nay theo gio Viet Nam (+07:00)
-  const vnToday = new Date(nowMs + 7 * 60 * 60 * 1000);
-  const baseYear = vnToday.getUTCFullYear();
-  const baseMonth = vnToday.getUTCMonth(); // 0-indexed
-  const baseDay = vnToday.getUTCDate();
-  const defaultMin = Math.round((baseHour * 60 + baseMin) / 5) * 5;
+  // Khoa moc bat dau mot chieu: max(hien tai + 60p boi 5, bai muon nhat da chiem slot + effectiveGap boi 5)
+  let cursorMinValidMs = minValidMs;
+  let currentGapMinutes = intervalMinutes;
+  if (latestOccupiedMs !== null) {
+    currentGapMinutes = computeEffectiveGapMinutes(intervalMinutes, jitterMinutes, rng);
+    const nextAfterLatest = ceilTo5Minutes(latestOccupiedMs + currentGapMinutes * 60 * 1000);
+    if (nextAfterLatest) {
+      cursorMinValidMs = Math.max(cursorMinValidMs, nextAfterLatest.getTime());
+    }
+  }
+
+  const vnStart = new Date(cursorMinValidMs + 7 * 60 * 60 * 1000);
+  const baseYear = vnStart.getUTCFullYear();
+  const baseMonth = vnStart.getUTCMonth(); // 0-indexed
+  const baseDay = vnStart.getUTCDate();
+  const defaultMin = Math.ceil((baseHour * 60 + baseMin) / 5) * 5;
 
   const scheduledItems = [];
 
@@ -1018,8 +1426,8 @@ function computeAutoSchedulePlan(existingPosts = [], options = {}) {
       defaultMin,
       maxAllowedMinOfDay,
       maxPostsPerDay,
-      intervalMinutes,
-      minValidMs
+      intervalMinutes: currentGapMinutes,
+      minValidMs: cursorMinValidMs
     });
 
     if (!slot) continue;
@@ -1028,6 +1436,11 @@ function computeAutoSchedulePlan(existingPosts = [], options = {}) {
     dayCounts.set(assignedDateKey, (dayCounts.get(assignedDateKey) || 0) + 1);
     if (!daySlotMinutes.has(assignedDateKey)) daySlotMinutes.set(assignedDateKey, []);
     daySlotMinutes.get(assignedDateKey).push(assignedMinOfDay);
+    currentGapMinutes = computeEffectiveGapMinutes(intervalMinutes, jitterMinutes, rng);
+    const nextCursor = ceilTo5Minutes(assignedMs + currentGapMinutes * 60 * 1000);
+    if (nextCursor) {
+      cursorMinValidMs = Math.max(cursorMinValidMs, nextCursor.getTime());
+    }
 
     const scheduledDate = new Date(assignedMs);
     const scheduledAt = toVietnamIsoString(scheduledDate);
@@ -1083,6 +1496,12 @@ async function autoScheduleMochiPosts(options = {}) {
       windowEndTime: options.windowEndTime || config.windowEndTime || '21:00',
       maxPostsPerDay: options.maxPostsPerDay || config.scheduleMaxPerDay || 1,
       intervalMinutes: options.intervalMinutes || config.scheduleIntervalMinutes || 180,
+      jitterMinutes:
+        options.jitterMinutes !== undefined
+          ? options.jitterMinutes
+          : options.scheduleJitterMinutes !== undefined
+          ? options.scheduleJitterMinutes
+          : config.scheduleJitterMinutes || 0,
       reschedulePending: Boolean(options.reschedulePending),
       scheduleHistory
     });
@@ -1378,8 +1797,12 @@ function computePushToQueuePlan(existingPosts = [], postIds = [], options = {}) 
     15,
     Math.min(720, Math.floor(Number(options.intervalMinutes || options.scheduleIntervalMinutes || options.minGapMinutes) || 120))
   );
+  const jitterMinutes = normalizeJitterMinutes(
+    options.jitterMinutes !== undefined ? options.jitterMinutes : options.scheduleJitterMinutes
+  );
+  const rng = typeof options.rng === 'function' ? options.rng : Math.random;
   const nowMs = options.now instanceof Date ? options.now.getTime() : Date.now();
-  const minValidMs = nowMs + 20 * 60 * 1000;
+  const minValidMs = ceilTo5Minutes(nowMs + 60 * 60 * 1000).getTime();
   const [baseHour, baseMin] = defaultTime.split(':').map(Number);
 
   const cloned = (existingPosts || []).map((p) => ({ ...p }));
@@ -1403,17 +1826,28 @@ function computePushToQueuePlan(existingPosts = [], postIds = [], options = {}) 
   }
 
   const scheduleHistory = Array.isArray(options.scheduleHistory) ? options.scheduleHistory : [];
-  const { dayCounts, daySlotMinutes, codeTrackingRecords } = buildOccupiedScheduleState(
+  const { dayCounts, daySlotMinutes, codeTrackingRecords, latestOccupiedMs } = buildOccupiedScheduleState(
     cloned,
     targetIdxSet,
     scheduleHistory
   );
 
-  const vnToday = new Date(nowMs + 7 * 60 * 60 * 1000);
-  const baseYear = vnToday.getUTCFullYear();
-  const baseMonth = vnToday.getUTCMonth();
-  const baseDay = vnToday.getUTCDate();
-  const defaultMin = Math.round((baseHour * 60 + baseMin) / 5) * 5;
+  // Khoa moc bat dau mot chieu: max(hien tai + 60p boi 5, bai muon nhat da chiem slot + effectiveGap boi 5)
+  let cursorMinValidMs = minValidMs;
+  let currentGapMinutes = intervalMinutes;
+  if (latestOccupiedMs !== null) {
+    currentGapMinutes = computeEffectiveGapMinutes(intervalMinutes, jitterMinutes, rng);
+    const nextAfterLatest = ceilTo5Minutes(latestOccupiedMs + currentGapMinutes * 60 * 1000);
+    if (nextAfterLatest) {
+      cursorMinValidMs = Math.max(cursorMinValidMs, nextAfterLatest.getTime());
+    }
+  }
+
+  const vnStart = new Date(cursorMinValidMs + 7 * 60 * 60 * 1000);
+  const baseYear = vnStart.getUTCFullYear();
+  const baseMonth = vnStart.getUTCMonth();
+  const baseDay = vnStart.getUTCDate();
+  const defaultMin = Math.ceil((baseHour * 60 + baseMin) / 5) * 5;
   const pushedItems = [];
 
   for (const idx of targetIndices) {
@@ -1427,8 +1861,8 @@ function computePushToQueuePlan(existingPosts = [], postIds = [], options = {}) 
       defaultMin,
       maxAllowedMinOfDay,
       maxPostsPerDay,
-      intervalMinutes,
-      minValidMs
+      intervalMinutes: currentGapMinutes,
+      minValidMs: cursorMinValidMs
     });
 
     if (!slot) continue;
@@ -1437,6 +1871,11 @@ function computePushToQueuePlan(existingPosts = [], postIds = [], options = {}) 
     dayCounts.set(assignedDateKey, (dayCounts.get(assignedDateKey) || 0) + 1);
     if (!daySlotMinutes.has(assignedDateKey)) daySlotMinutes.set(assignedDateKey, []);
     daySlotMinutes.get(assignedDateKey).push(assignedMinOfDay);
+    currentGapMinutes = computeEffectiveGapMinutes(intervalMinutes, jitterMinutes, rng);
+    const nextCursor = ceilTo5Minutes(assignedMs + currentGapMinutes * 60 * 1000);
+    if (nextCursor) {
+      cursorMinValidMs = Math.max(cursorMinValidMs, nextCursor.getTime());
+    }
 
     const scheduledDate = new Date(assignedMs);
     const scheduledAt = toVietnamIsoString(scheduledDate);
@@ -1494,6 +1933,12 @@ async function pushMochiPostsToQueue(postIds = [], options = {}) {
       windowEndTime: options.windowEndTime || config.windowEndTime || '21:00',
       maxPostsPerDay: options.maxPostsPerDay || config.scheduleMaxPerDay || 1,
       intervalMinutes: options.intervalMinutes || config.scheduleIntervalMinutes || 180,
+      jitterMinutes:
+        options.jitterMinutes !== undefined
+          ? options.jitterMinutes
+          : options.scheduleJitterMinutes !== undefined
+          ? options.scheduleJitterMinutes
+          : config.scheduleJitterMinutes || 0,
       scheduleHistory
     });
 
@@ -1776,8 +2221,12 @@ module.exports = {
   MOCHI_PROFILE_1688_DIR,
   MOCHI_PROFILE_FB_DIR,
   ALLOWED_IMAGE_EXTS,
+  normalizeShopUrlKey,
+  dedupeShopUrls,
+  normalizeShopMeta,
   loadMochiConfig,
   saveMochiConfig,
+  updateMochiShopMeta,
   sanitizeConfigForUi,
   resolveEffectiveGeminiApiKey,
   formatVnd,
@@ -1787,12 +2236,20 @@ module.exports = {
   getVietnamDatePrefix,
   getNextMochiPostCode,
   generateNextMochiPostCode,
+  DEFAULT_EXCHANGE_RATE_CNY,
+  DEFAULT_FIXED_MARKUP_VND,
+  resolveMochiCostOptions,
   calculateMochiCost,
   calculateMochiSplitPricing,
+  formatMochiSplitPriceNote,
   normalizeSplitPricing,
   buildMochiCaption,
   readMochiPosts,
   toVietnamIsoString,
+  normalizeJitterMinutes,
+  computeEffectiveGapMinutes,
+  ceilTo5Minutes,
+  ceilTo5MinutesIso,
   getVietnamDateKey,
   syncCaptionFirstLinePostCode,
   computeAutoSchedulePlan,
