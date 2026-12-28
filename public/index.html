@@ -458,7 +458,7 @@
     }
     /* Mochi-Auto Sticky Bottom Action Bar */
     #tab-mochi {
-      padding-bottom: calc(112px + env(safe-area-inset-bottom)) !important;
+      padding-bottom: calc(108px + env(safe-area-inset-bottom)) !important;
     }
     .mc-sticky-bottom-bar {
       position: fixed;
@@ -466,68 +466,85 @@
       left: 0;
       right: 0;
       z-index: 900;
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255, 255, 255, 0.94);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-top: 1px solid #e2e8f0;
       box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08);
-      padding: 10px 18px calc(10px + env(safe-area-inset-bottom));
+      padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
     }
     .mc-sticky-bottom-inner {
-      max-width: 1320px;
+      max-width: 1680px;
       margin: 0 auto;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: stretch;
+      gap: 0;
     }
     .mc-sticky-cluster {
       display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      min-width: 0;
+      padding: 0 14px;
+    }
+    .mc-sticky-cluster:first-child {
+      padding-left: 0;
+    }
+    .mc-sticky-cluster:last-child {
+      padding-right: 0;
+    }
+    .mc-sticky-cluster + .mc-sticky-cluster {
+      border-left: 1px solid #e2e8f0;
+    }
+    .mc-sticky-actions {
+      display: flex;
       align-items: center;
-      gap: 10px;
-      flex: 1 1 380px;
+      gap: 6px;
+      flex-wrap: nowrap;
       min-width: 0;
     }
-    .mc-sticky-divider {
-      width: 1px;
-      align-self: stretch;
-      min-height: 36px;
-      background: #e2e8f0;
-      flex-shrink: 0;
-    }
     .mc-btn-scan-sticky,
-    .mc-btn-sched-sticky {
+    .mc-btn-sched-sticky,
+    .mc-btn-threads-sticky {
       border: none;
       color: #fff;
       font-weight: 700;
-      font-size: 13px;
-      padding: 9px 15px;
-      border-radius: 9px;
+      font-size: 12.5px;
+      padding: 7px 12px;
+      border-radius: 8px;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      line-height: 1.25;
       transition: transform 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease, filter 0.14s ease;
     }
     .mc-btn-scan-sticky {
       background: linear-gradient(135deg, #f97316, #ea580c);
-      box-shadow: 0 2px 8px rgba(234, 88, 12, 0.28);
+      box-shadow: 0 2px 8px rgba(234, 88, 12, 0.25);
     }
     .mc-btn-sched-sticky {
       background: linear-gradient(135deg, #dc2626, #c2410c);
-      box-shadow: 0 2px 8px rgba(194, 65, 12, 0.28);
+      box-shadow: 0 2px 8px rgba(194, 65, 12, 0.25);
+    }
+    .mc-btn-threads-sticky {
+      background: linear-gradient(135deg, #111827, #374151);
+      box-shadow: 0 2px 8px rgba(17, 24, 39, 0.25);
     }
     .mc-btn-scan-sticky:hover:not(:disabled),
-    .mc-btn-sched-sticky:hover:not(:disabled) {
+    .mc-btn-sched-sticky:hover:not(:disabled),
+    .mc-btn-threads-sticky:hover:not(:disabled) {
       transform: translateY(-1px);
-      filter: brightness(1.05);
-      box-shadow: 0 4px 12px rgba(234, 88, 12, 0.36);
+      filter: brightness(1.08);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3);
     }
     .mc-btn-scan-sticky:disabled,
-    .mc-btn-sched-sticky:disabled {
+    .mc-btn-sched-sticky:disabled,
+    .mc-btn-threads-sticky:disabled {
       opacity: 0.55;
       cursor: not-allowed;
       transform: none;
@@ -535,23 +552,34 @@
     }
     .mc-sticky-status-pill {
       display: flex;
-      align-items: center;
-      gap: 8px;
-      flex: 1 1 auto;
+      align-items: flex-start;
+      gap: 7px;
+      width: 100%;
+      max-width: 100%;
       min-width: 0;
-      padding: 6px 11px;
-      border-radius: 8px;
+      min-height: 28px;
+      box-sizing: border-box;
+      padding: 5px 10px;
+      border-radius: 7px;
       border: 1px solid #e2e8f0;
       background: #f8fafc;
       font-size: 12px;
       line-height: 1.35;
       color: #475569;
+      overflow: hidden;
       transition: background 0.2s, border-color 0.2s, color 0.2s;
     }
+    .mc-sticky-status-pill .mc-status-dot {
+      margin-top: 4px;
+    }
     .mc-sticky-status-text {
+      flex: 1 1 auto;
       min-width: 0;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       overflow: hidden;
-      text-overflow: ellipsis;
+      word-break: break-word;
     }
     .mc-sticky-queue-badge {
       display: inline-flex;
@@ -561,9 +589,9 @@
       background: #eef2ff;
       color: #3730a3;
       border: 1px solid #c7d2fe;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 999px;
       line-height: 1.2;
       transition: background 0.2s, color 0.2s, border-color 0.2s, opacity 0.2s;
@@ -596,21 +624,31 @@
       70% { box-shadow: 0 0 0 7px rgba(249, 115, 22, 0); }
       100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
     }
-    @media (max-width: 900px) {
+    @media (max-width: 1080px) {
       #tab-mochi {
-        padding-bottom: calc(155px + env(safe-area-inset-bottom)) !important;
+        padding-bottom: calc(164px + env(safe-area-inset-bottom)) !important;
       }
-      .mc-sticky-divider {
-        display: none;
+      .mc-sticky-bottom-inner {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 14px;
+      }
+      .mc-sticky-cluster,
+      .mc-sticky-cluster:first-child,
+      .mc-sticky-cluster:last-child {
+        padding: 0;
+        border-left: none;
+      }
+    }
+    @media (max-width: 720px) {
+      #tab-mochi {
+        padding-bottom: calc(225px + env(safe-area-inset-bottom)) !important;
       }
       .mc-sticky-bottom-bar {
         padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
       }
       .mc-sticky-bottom-inner {
+        grid-template-columns: 1fr;
         gap: 8px;
-      }
-      .mc-sticky-cluster {
-        flex: 1 1 100%;
       }
     }
   </style>
@@ -4078,8 +4116,12 @@
             <input type="checkbox" id="mc_autoMinimizeBrowser" style="width:auto;" />
             <span>Tự động thu nhỏ cửa sổ Chrome khi đăng bài (không áp dụng cho 2 nút Đăng nhập)</span>
           </label>
-          <div style="font-size:12px;color:var(--muted);margin-top:8px;">
-            2 Chrome profile tách riêng: <code>profiles\mochi-auto\chrome_profile_1688</code> và <code>profiles\mochi-auto\chrome_profile_fb</code>.
+          <div style="margin-top:10px;">
+            <label for="mc_threadsCommunity" style="font-size:12px;margin-bottom:4px;">Cộng đồng Threads (tùy chọn — để trống nếu không gắn)</label>
+            <input type="text" id="mc_threadsCommunity" placeholder="VD: Thời trang trẻ em / Mẹ &amp; Bé..." />
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px;">
+            3 Chrome profile tách riêng: <code>chrome_profile_1688</code>, <code>chrome_profile_fb</code> và <code>chrome_profile_threads</code>.
           </div>
         </div>
       </div>
@@ -4106,6 +4148,7 @@
         <button type="button" class="primary" onclick="mcSaveConfig()">💾 Lưu cấu hình</button>
         <button type="button" class="outline" onclick="mcOpenLogin('1688')">🔐 Đăng nhập 1688</button>
         <button type="button" class="outline" onclick="mcOpenLogin('fb')">🔐 Đăng nhập Facebook Mochi</button>
+        <button type="button" class="outline" onclick="mcOpenLogin('threads')">🔐 Đăng nhập Threads Mochi</button>
         <button type="button" class="outline" onclick="mcCleanupOrphans()">🧹 Dọn ảnh thừa (mồ côi)</button>
       </div>
       <div id="mc_configNotice" style="font-size:13px;margin-top:8px;"></div>
@@ -4381,21 +4424,34 @@
     <div id="mc_stickyBottomBar" class="mc-sticky-bottom-bar">
       <div class="mc-sticky-bottom-inner">
         <div class="mc-sticky-cluster">
-          <button type="button" id="mc_btnScan1688" class="mc-btn-scan-sticky" onclick="mcStartScan1688()">🔍 Quét Shop 1688 theo tiêu chí</button>
-          <button type="button" id="mc_btnStopScan1688" class="danger" onclick="mcStopScan1688()" style="display:none;padding:8px 11px;font-size:12px;border-radius:8px;white-space:nowrap;">⏹ Dừng</button>
-          <div id="mc_scanStatusBox" class="mc-sticky-status-pill">
+          <div class="mc-sticky-actions">
+            <button type="button" id="mc_btnScan1688" class="mc-btn-scan-sticky" onclick="mcStartScan1688()">🔍 Quét Shop 1688 theo tiêu chí</button>
+            <button type="button" id="mc_btnStopScan1688" class="danger" onclick="mcStopScan1688()" style="display:none;padding:6px 10px;font-size:12px;border-radius:7px;white-space:nowrap;flex-shrink:0;">⏹ Dừng</button>
+          </div>
+          <div id="mc_scanStatusBox" class="mc-sticky-status-pill" title="Sẵn sàng quét shop 1688">
             <span id="mc_scanStatusDot" class="mc-status-dot"></span>
             <div id="mc_scanStatusText" class="mc-sticky-status-text">Sẵn sàng quét shop 1688</div>
           </div>
         </div>
-        <div class="mc-sticky-divider"></div>
         <div class="mc-sticky-cluster">
-          <button type="button" id="mc_btnScheduleBatch" class="mc-btn-sched-sticky" onclick="mcStartScheduleBatch()">🚀 Chạy lên lịch hàng loạt</button>
-          <button type="button" id="mc_btnStopSchedule" class="danger" onclick="mcStopScheduleBatch()" style="display:none;padding:8px 11px;font-size:12px;border-radius:8px;white-space:nowrap;">⏹ Dừng</button>
-          <span id="mc_stickyQueueCountBadge" class="mc-sticky-queue-badge is-empty">0 bài đang chờ</span>
-          <div id="mc_scheduleStatusBox" class="mc-sticky-status-pill">
+          <div class="mc-sticky-actions">
+            <button type="button" id="mc_btnScheduleBatch" class="mc-btn-sched-sticky" onclick="mcStartScheduleBatch()">🚀 Chạy lên lịch hàng loạt</button>
+            <button type="button" id="mc_btnStopSchedule" class="danger" onclick="mcStopScheduleBatch()" style="display:none;padding:6px 10px;font-size:12px;border-radius:7px;white-space:nowrap;flex-shrink:0;">⏹ Dừng</button>
+            <span id="mc_stickyQueueCountBadge" class="mc-sticky-queue-badge is-empty">0 bài đang chờ</span>
+          </div>
+          <div id="mc_scheduleStatusBox" class="mc-sticky-status-pill" title="Sẵn sàng lên lịch hàng loạt">
             <span id="mc_scheduleStatusDot" class="mc-status-dot"></span>
             <div id="mc_scheduleStatusText" class="mc-sticky-status-text">Sẵn sàng lên lịch hàng loạt</div>
+          </div>
+        </div>
+        <div class="mc-sticky-cluster">
+          <div class="mc-sticky-actions">
+            <button type="button" id="mc_btnThreadsScheduleBatch" class="mc-btn-threads-sticky" onclick="mcStartThreadsScheduleBatch()">🧵 Chạy lên lịch Threads</button>
+            <button type="button" id="mc_btnStopThreadsSchedule" class="danger" onclick="mcStopThreadsScheduleBatch()" style="display:none;padding:6px 10px;font-size:12px;border-radius:7px;white-space:nowrap;flex-shrink:0;">⏹ Dừng</button>
+          </div>
+          <div id="mc_threadsStatusBox" class="mc-sticky-status-pill" title="Sẵn sàng lên lịch Threads">
+            <span id="mc_threadsStatusDot" class="mc-status-dot"></span>
+            <div id="mc_threadsStatusText" class="mc-sticky-status-text">Sẵn sàng lên lịch Threads</div>
           </div>
         </div>
       </div>
@@ -5701,7 +5757,16 @@
           ? '<div style="font-weight:700;color:#4338ca;font-size:12.5px;">' + escapeHtml(mcFormatDateTimeVN(p.scheduledAt)) + '</div>' +
             '<div style="font-size:11px;color:#5b21b6;margin-top:2px;">Đã đặt trên FB</div>'
           : '<span style="font-size:12px;color:var(--muted);">—</span>';
-        const statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;">ĐÃ LÊN LỊCH FB</span>';
+        const tState = (p.threads && typeof p.threads === 'object') ? p.threads : { status: 'IDLE', errorMessage: '' };
+        const tSt = String(tState.status || 'IDLE').toUpperCase();
+        let threadsBadgeHtml = '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:10.5px;">🧵 Threads: Chưa lên lịch</span></div>';
+        if (tSt === 'SCHEDULED' || tSt === 'DONE') {
+          threadsBadgeHtml = '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:10.5px;">🧵 Threads: ' + (tSt === 'DONE' ? 'Đã đăng' : 'Đã lên lịch') + '</span></div>';
+        } else if (tSt === 'FAILED') {
+          const tErr = String(tState.errorMessage || 'Lỗi lên lịch Threads');
+          threadsBadgeHtml = '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;" title="' + escapeHtml(tErr) + '">🧵 Threads: Lỗi</span><div style="font-size:10.5px;color:#b91c1c;margin-top:2px;max-width:165px;word-break:break-word;">' + escapeHtml(tErr.slice(0, 70)) + (tErr.length > 70 ? '…' : '') + '</div></div>';
+        }
+        const statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;">ĐÃ LÊN LỊCH FB</span>' + threadsBadgeHtml;
 
         return '<tr>' +
           '<td>' + thumbHtml + '</td>' +
@@ -5900,6 +5965,9 @@
         if (!mcConfigInitialized || forceConfigReload) {
           const c = data.config || {};
           document.getElementById('mc_fbGroupUrl').value = c.fbGroupUrl || '';
+          if (document.getElementById('mc_threadsCommunity')) {
+            document.getElementById('mc_threadsCommunity').value = c.threadsCommunity || '';
+          }
           document.getElementById('mc_mediaDir').value = c.mediaDir || 'E:\\My Drive\\WorkSpace\\Mochi';
           document.getElementById('mc_shopUrls').value = Array.isArray(c.shopUrls) ? c.shopUrls.join('\n') : '';
           document.getElementById('mc_criteria').value = c.criteria || '';
@@ -5987,8 +6055,10 @@
         mcRenderScanStatus(scan);
         const sched = data.schedule || {};
         mcRenderScheduleStatus(sched);
+        const threadsSched = data.threadsSchedule || {};
+        mcRenderThreadsScheduleStatus(threadsSched);
 
-        const anyRunning = Boolean(w.running || scan.running || sched.running);
+        const anyRunning = Boolean(w.running || scan.running || sched.running || threadsSched.running);
         if (anyRunning && !mcPollTimer) {
           mcPollTimer = setInterval(() => loadMochiState(false), 2500);
         } else if (!anyRunning && mcPollTimer) {
@@ -6030,6 +6100,7 @@
         const rawShopLines = document.getElementById('mc_shopUrls').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
         const payload = {
           fbGroupUrl: document.getElementById('mc_fbGroupUrl').value.trim(),
+          threadsCommunity: document.getElementById('mc_threadsCommunity') ? document.getElementById('mc_threadsCommunity').value.trim() : '',
           mediaDir: document.getElementById('mc_mediaDir').value.trim(),
           shopUrls: document.getElementById('mc_shopUrls').value,
           criteria: document.getElementById('mc_criteria').value.trim(),
@@ -6073,8 +6144,11 @@
     }
 
     async function mcOpenLogin(target) {
-      const endpoint = target === '1688' ? '/api/mochi/login-1688' : '/api/mochi/login-fb';
-      mcSetNotice('mc_configNotice', 'Đang mở cửa sổ Chrome đăng nhập ' + (target === '1688' ? '1688' : 'Facebook Mochi') + '...', false);
+      const endpoint = target === '1688'
+        ? '/api/mochi/login-1688'
+        : (target === 'threads' ? '/api/mochi/login-threads' : '/api/mochi/login-fb');
+      const label = target === '1688' ? '1688' : (target === 'threads' ? 'Threads Mochi' : 'Facebook Mochi');
+      mcSetNotice('mc_configNotice', 'Đang mở cửa sổ Chrome đăng nhập ' + label + '...', false);
       try {
         const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         const data = await res.json();
@@ -6332,9 +6406,12 @@
       const aiLineHtml = showAiLine
         ? '<div style="margin-top:2px;font-size:11px;opacity:0.9;">🤖 ' + escapeHtml(activeModel || '—') + ' · Token: <strong>' + totalTok.toLocaleString('vi-VN') + '</strong> (' + promptTok.toLocaleString('vi-VN') + '/' + outputTok.toLocaleString('vi-VN') + ')</div>'
         : '';
+      const fullScanText = (msg + statsText) + (showAiLine ? ' | 🤖 ' + (activeModel || '—') + ' · Token: ' + totalTok.toLocaleString('vi-VN') + ' (' + promptTok.toLocaleString('vi-VN') + '/' + outputTok.toLocaleString('vi-VN') + ')' : '');
+      box.title = fullScanText;
       const targetHtml = '<div style="font-weight:500;">' + escapeHtml(msg + statsText) + '</div>' + aiLineHtml;
       if (textEl) {
         textEl.innerHTML = targetHtml;
+        textEl.title = fullScanText;
       } else {
         box.innerHTML = targetHtml;
       }
@@ -6560,10 +6637,13 @@
         if (dot) dot.className = 'mc-status-dot';
       }
 
+      const fullSchedText = msg + statsText;
+      box.title = fullSchedText;
       if (textEl) {
-        textEl.textContent = msg + statsText;
+        textEl.textContent = fullSchedText;
+        textEl.title = fullSchedText;
       } else {
-        box.textContent = msg + statsText;
+        box.textContent = fullSchedText;
       }
     }
 
@@ -6637,6 +6717,90 @@
         mcRenderScheduleStatus({ running: Boolean(data.running), message: data.message || 'Đã gửi lệnh dừng.' });
       } catch (err) {
         mcRenderScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi dừng: ' + err.message });
+      }
+    }
+
+    function mcRenderThreadsScheduleStatus(ts) {
+      const box = document.getElementById('mc_threadsStatusBox');
+      const btnRun = document.getElementById('mc_btnThreadsScheduleBatch');
+      const btnStop = document.getElementById('mc_btnStopThreadsSchedule');
+      if (!box) return;
+
+      const running = Boolean(ts && ts.running);
+      if (btnRun) btnRun.disabled = running;
+      if (btnStop) btnStop.style.display = running ? 'inline-flex' : 'none';
+
+      const msg = (ts && ts.message) ? ts.message : 'Sẵn sàng lên lịch Threads';
+      const statsText = (ts && ts.totalCount > 0)
+        ? ' [Tiến độ: ' + (ts.processedCount || 0) + '/' + ts.totalCount +
+          ' · Thành công: ' + (ts.succeededCount || 0) +
+          ' · Lỗi: ' + (ts.failedCount || 0) + ']'
+        : '';
+
+      const dot = document.getElementById('mc_threadsStatusDot');
+      const textEl = document.getElementById('mc_threadsStatusText');
+      if (running) {
+        box.style.background = '#fffbeb';
+        box.style.borderColor = '#fcd34d';
+        box.style.color = '#92400e';
+        if (dot) dot.className = 'mc-status-dot running';
+      } else if (ts && ts.failedCount > 0 && ts.processedCount > 0) {
+        box.style.background = '#fef2f2';
+        box.style.borderColor = '#fca5a5';
+        box.style.color = '#991b1b';
+        if (dot) dot.className = 'mc-status-dot error';
+      } else if (ts && ts.succeededCount > 0 && ts.finishedAt) {
+        box.style.background = '#ecfdf5';
+        box.style.borderColor = '#6ee7b7';
+        box.style.color = '#065f46';
+        if (dot) dot.className = 'mc-status-dot done';
+      } else {
+        box.style.background = '#f8fafc';
+        box.style.borderColor = '#e2e8f0';
+        box.style.color = '#475569';
+        if (dot) dot.className = 'mc-status-dot';
+      }
+
+      const fullThreadsText = msg + statsText;
+      box.title = fullThreadsText;
+      if (textEl) {
+        textEl.textContent = fullThreadsText;
+        textEl.title = fullThreadsText;
+      } else {
+        box.textContent = fullThreadsText;
+      }
+    }
+
+    async function mcStartThreadsScheduleBatch() {
+      if (!confirm('Chạy lên lịch hàng loạt các bài đã có lịch hẹn tương lai (>= 15 phút) lên Threads Mochi?')) return;
+      mcRenderThreadsScheduleStatus({ running: true, message: 'Đang khởi chạy lên lịch Threads...' });
+      try {
+        const res = await fetch('/api/mochi/threads-schedule-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không thể chạy lên lịch Threads');
+        mcRenderThreadsScheduleStatus(data.threadsSchedule || { running: true, message: data.message });
+        loadMochiState(false);
+      } catch (err) {
+        mcRenderThreadsScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi: ' + err.message });
+      }
+    }
+
+    async function mcStopThreadsScheduleBatch() {
+      try {
+        const res = await fetch('/api/mochi/threads-schedule-stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không gửi được lệnh dừng Threads');
+        mcRenderThreadsScheduleStatus({ running: Boolean(data.running), message: data.message || 'Đã gửi lệnh dừng Threads.' });
+      } catch (err) {
+        mcRenderThreadsScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi dừng: ' + err.message });
       }
     }
   </script>

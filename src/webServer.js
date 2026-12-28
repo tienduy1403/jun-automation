@@ -42,6 +42,12 @@ const {
   generateMochiAiContent,
   startMochiPostInBackground
 } = require('./mochiWorker');
+const {
+  getMochiThreadsStatus,
+  stopMochiThreadsScheduleBatch,
+  openMochiThreadsLoginBrowser,
+  startMochiThreadsScheduleBatchInBackground
+} = require('./mochiThreadsWorker');
 const { launchShopeePersistentContext } = require('./recordShopee');
 const {
   resolveMediaInputDir,
@@ -1726,6 +1732,7 @@ function getRunningChannelsList() {
         worker: getMochiWorkerStatus(),
         scan: getMochiScanStatus(),
         schedule: getMochiScheduleStatus(),
+        threadsSchedule: getMochiThreadsStatus(),
         geminiModels: DEFAULT_GEMINI_MODELS_FALLBACK,
         mediaStats
       });
@@ -1752,6 +1759,12 @@ function getRunningChannelsList() {
 
     if (req.method === 'POST' && urlPath === '/api/mochi/login-fb') {
       const result = await openMochiLoginBrowser('fb');
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/login-threads') {
+      const result = await openMochiThreadsLoginBrowser();
       sendJson(res, 200, result);
       return;
     }
@@ -1927,6 +1940,23 @@ function getRunningChannelsList() {
 
     if (req.method === 'POST' && urlPath === '/api/mochi/schedule-stop') {
       const result = stopMochiScheduleBatch();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/mochi/threads-status') {
+      sendJson(res, 200, { ok: true, threadsSchedule: getMochiThreadsStatus() });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/threads-schedule-batch') {
+      const result = await startMochiThreadsScheduleBatchInBackground();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/threads-schedule-stop') {
+      const result = stopMochiThreadsScheduleBatch();
       sendJson(res, 200, result);
       return;
     }
