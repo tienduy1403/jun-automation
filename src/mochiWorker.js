@@ -1894,7 +1894,17 @@ async function scanSingle1688ShopList(page, shopUrl, limitPerShop, options = {})
       limitPerShop,
       maxPagesPerShop,
       shouldStopFn: () => scanStopRequested,
-      isExcludedFn: exclusionSet ? (o) => isOfferExcluded(o, exclusionSet).excluded : null,
+      isExcludedFn: exclusionSet && exclusionSet.enabled !== false
+      ? (o) => {
+          const chk = isOfferExcluded(o, exclusionSet);
+          if (chk.excluded) {
+            const oid = (o && (o.offerId || o.detailUrl)) || 'unknown';
+            const datePart = chk.matchedDate ? ` ngày ${chk.matchedDate}` : '';
+            console.log(`[mochi:scan] Bỏ qua mẫu ${oid} vì trùng bản ghi${datePart}, nằm trong ngưỡng ${exclusionSet.days} ngày (${chk.reason}).`);
+          }
+          return chk.excluded;
+        }
+      : null,
       fetchPageOffers: async (pageNum) => {
         pageOfferBuffer = new Map();
         if (pageNum === 1) {
@@ -4664,6 +4674,11 @@ async function validateMochiScan1688BeforeRun(options = {}) {
   const maxShopsPerRun = Number.isFinite(Number(rawMaxShops)) && Number(rawMaxShops) >= 0 ? Math.min(200, Math.floor(Number(rawMaxShops))) : 0;
   const rawMaxDrafts = options.maxDraftsPerRun !== undefined ? options.maxDraftsPerRun : config.maxDraftsPerRun;
   const maxDraftsPerRun = Number.isFinite(Number(rawMaxDrafts)) && Number(rawMaxDrafts) >= 0 ? Math.min(500, Math.floor(Number(rawMaxDrafts))) : 0;
+  const rawSkipDup = options.skipDuplicateDays !== undefined ? options.skipDuplicateDays : config.skipDuplicateDays;
+  const skipDuplicateDays =
+    rawSkipDup !== undefined && rawSkipDup !== null && rawSkipDup !== '' && Number.isFinite(Number(rawSkipDup)) && Number(rawSkipDup) >= 0
+      ? Math.min(365, Math.floor(Number(rawSkipDup)))
+      : 20;
   return {
     config,
     apiKey,
@@ -4671,12 +4686,13 @@ async function validateMochiScan1688BeforeRun(options = {}) {
     topPerShop,
     maxShopsPerRun,
     maxDraftsPerRun,
+    skipDuplicateDays,
     costOptions: { exchangeRateCny, fixedMarkupVnd: Math.round(fixedMarkupVnd) }
   };
 }
 
 async function runMochiScan1688(options = {}) {
-  const { config, apiKey, limitPerShop, topPerShop, maxShopsPerRun, maxDraftsPerRun, costOptions } =
+  const { config, apiKey, limitPerShop, topPerShop, maxShopsPerRun, maxDraftsPerRun, skipDuplicateDays, costOptions } =
     await validateMochiScan1688BeforeRun(options);
 
   const { selectedShops, totalUniqueShops, removedDuplicates } = selectShopsForScanRun(
@@ -4719,8 +4735,13 @@ async function runMochiScan1688(options = {}) {
   try {
     const existingPosts = await readMochiPosts();
     const sessionRecentLines = extractRecentMochiContentLines(existingPosts, 12);
-    const seenHistory = await readMochiSeenHistory(20);
-    const exclusionSet = buildMochiExclusionSet(existingPosts, seenHistory, 20);
+    const seenHistory = await readMochiSeenHistory(skipDuplicateDays);
+    const exclusionSet = buildMochiExclusionSet(existingPosts, seenHistory, skipDuplicateDays);
+    console.log(
+      skipDuplicateDays > 0
+        ? `[mochi:scan] Chống trùng đang BẬT: bỏ qua mẫu trùng trong ${skipDuplicateDays} ngày gần nhất (active=${exclusionSet.activePostsBlocked}, history=${exclusionSet.historyBlocked}).`
+        : '[mochi:scan] Chống trùng đang TẮT (skipDuplicateDays = 0).'
+    );
 
     ctx = await launchChromeContext(MOCHI_PROFILE_1688_DIR, { viewport: null });
     const page = ctx.pages()[0] || (await ctx.newPage());
@@ -4801,7 +4822,7 @@ async function runMochiScan1688(options = {}) {
       if (skippedDupHere > 0) {
         scanState.skippedRecent20dCount += skippedDupHere;
         console.log(
-          `[mochi:scan] Shop ${sIdx + 1}: quét ${shopScanRes.pagesVisited} trang (${totalScannedHere} mẫu, dừng: ${shopScanRes.stopReason}) — bỏ qua ${skippedDupHere} mẫu trùng 20 ngày, còn ${uniqueOffers.length} mẫu mới.`
+          `[mochi:scan] Shop ${sIdx + 1}: quét ${shopScanRes.pagesVisited} trang (${totalScannedHere} mẫu, dừng: ${shopScanRes.stopReason}) — bỏ qua ${skippedDupHere} mẫu trùng ${skipDuplicateDays} ngày, còn ${uniqueOffers.length} mẫu mới.`
         );
       }
       if (uniqueOffers.length === 0) {
@@ -4811,7 +4832,7 @@ async function runMochiScan1688(options = {}) {
           lastPassedCount: 0,
           lastScannedCount: totalScannedHere
         }).catch(() => {});
-        scanState.message = `Shop ${sIdx + 1}/${selectedShops.length}: đã quét ${shopScanRes.pagesVisited} trang và bỏ qua toàn bộ ${totalScannedHere} mẫu trùng 20 ngày, chuyển shop tiếp...`;
+        scanState.message = `Shop ${sIdx + 1}/${selectedShops.length}: đã quét ${shopScanRes.pagesVisited} trang và bỏ qua toàn bộ ${totalScannedHere} mẫu trùng ${skipDuplicateDays} ngày, chuyển shop tiếp...`;
         continue;
       }
 
@@ -5132,7 +5153,7 @@ async function runMochiScan1688(options = {}) {
     };
     scanState.message = scanStopRequested
       ? `Đã dừng quét theo yêu cầu. Đã tạo ${scanState.createdDraftsCount} bài nháp DRAFT (quét ${scanState.scannedCount} mẫu).`
-      : `Hoàn tất quét ${config.shopUrls.length} shop: quét ${scanState.scannedCount} mẫu${scanState.skippedRecent20dCount > 0 ? `, bỏ qua ${scanState.skippedRecent20dCount} mẫu trùng 20 ngày` : ''}, chọn ${scanState.selectedCount} mẫu đẹp nhất, tạo ${scanState.createdDraftsCount} bài nháp DRAFT chờ duyệt.`;
+      : `Hoàn tất quét ${config.shopUrls.length} shop: quét ${scanState.scannedCount} mẫu${scanState.skippedRecent20dCount > 0 ? `, bỏ qua ${scanState.skippedRecent20dCount} mẫu trùng ${skipDuplicateDays} ngày` : ''}, chọn ${scanState.selectedCount} mẫu đẹp nhất, tạo ${scanState.createdDraftsCount} bài nháp DRAFT chờ duyệt.`;
     return { ok: true, scan: getMochiScanStatus() };
   } catch (err) {
     const errMsg = err && err.message ? err.message : String(err);

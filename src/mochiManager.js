@@ -38,6 +38,7 @@ const DEFAULT_MOCHI_CONFIG = Object.freeze({
   scanTopPerShop: 2,
   maxShopsPerRun: 0,
   maxDraftsPerRun: 0,
+  skipDuplicateDays: 20,
   shopMeta: {},
   exchangeRateCny: DEFAULT_EXCHANGE_RATE_CNY,
   fixedMarkupVnd: DEFAULT_FIXED_MARKUP_VND
@@ -179,6 +180,8 @@ function normalizeConfig(raw = {}) {
   const maxShopsNum = hasMaxShops ? Math.floor(Number(raw.maxShopsPerRun)) : NaN;
   const hasMaxDrafts = raw.maxDraftsPerRun !== undefined && raw.maxDraftsPerRun !== null && raw.maxDraftsPerRun !== '';
   const maxDraftsNum = hasMaxDrafts ? Math.floor(Number(raw.maxDraftsPerRun)) : NaN;
+  const hasSkipDup = raw.skipDuplicateDays !== undefined && raw.skipDuplicateDays !== null && raw.skipDuplicateDays !== '';
+  const skipDupNum = hasSkipDup ? Math.floor(Number(raw.skipDuplicateDays)) : NaN;
   return {
     fbGroupUrl: String(raw.fbGroupUrl || '').trim(),
     threadsCommunity: String(raw.threadsCommunity || '').replace(/\s+/g, ' ').trim().slice(0, 120),
@@ -198,6 +201,7 @@ function normalizeConfig(raw = {}) {
     scanTopPerShop: Number.isFinite(scanTopNum) && scanTopNum >= 1 && scanTopNum <= 20 ? scanTopNum : 2,
     maxShopsPerRun: Number.isFinite(maxShopsNum) && maxShopsNum >= 0 ? Math.min(200, maxShopsNum) : 0,
     maxDraftsPerRun: Number.isFinite(maxDraftsNum) && maxDraftsNum >= 0 ? Math.min(500, maxDraftsNum) : 0,
+    skipDuplicateDays: Number.isFinite(skipDupNum) && skipDupNum >= 0 ? Math.min(365, skipDupNum) : MOCHI_DEDUP_DAYS,
     shopMeta: normalizeShopMeta(raw.shopMeta),
     exchangeRateCny: Number.isFinite(rateNum) && rateNum > 0 ? rateNum : DEFAULT_EXCHANGE_RATE_CNY,
     fixedMarkupVnd: Number.isFinite(markupNum) && markupNum >= 0 ? Math.round(markupNum) : DEFAULT_FIXED_MARKUP_VND
@@ -318,6 +322,16 @@ async function saveMochiConfig(patch = {}) {
       throw err;
     }
     next.maxDraftsPerRun = n;
+  }
+  if (patch.skipDuplicateDays !== undefined) {
+    const rawStr = String(patch.skipDuplicateDays === null ? '' : patch.skipDuplicateDays).trim();
+    const n = rawStr === '' ? NaN : Number(rawStr);
+    if (!Number.isInteger(n) || n < 0 || n > 365) {
+      const err = new Error('Bỏ qua mẫu trùng (ngày) không hợp lệ — vui lòng nhập số nguyên từ 0 đến 365 (0 = tắt).');
+      err.statusCode = 400;
+      throw err;
+    }
+    next.skipDuplicateDays = n;
   }
   if (patch.shopMeta !== undefined && patch.shopMeta && typeof patch.shopMeta === 'object') {
     next.shopMeta = normalizeShopMeta({ ...(current.shopMeta || {}), ...patch.shopMeta });
@@ -467,6 +481,13 @@ function sanitizeConfigForUi(config) {
       Number.isInteger(Number(config.maxDraftsPerRun)) && Number(config.maxDraftsPerRun) >= 0
         ? Math.min(500, Number(config.maxDraftsPerRun))
         : 0,
+    skipDuplicateDays:
+      config.skipDuplicateDays !== undefined &&
+      config.skipDuplicateDays !== null &&
+      Number.isInteger(Number(config.skipDuplicateDays)) &&
+      Number(config.skipDuplicateDays) >= 0
+        ? Math.min(365, Number(config.skipDuplicateDays))
+        : MOCHI_DEDUP_DAYS,
     shopMeta: normalizeShopMeta(config.shopMeta),
     exchangeRateCny:
       Number.isFinite(Number(config.exchangeRateCny)) && Number(config.exchangeRateCny) > 0
@@ -1690,7 +1711,9 @@ function extractImageHashesFromPaths(images = []) {
 }
 
 async function readMochiSeenHistory(days = MOCHI_DEDUP_DAYS, now = new Date()) {
-  const safeDays = Number.isFinite(Number(days)) && Number(days) > 0 ? Number(days) : MOCHI_DEDUP_DAYS;
+  const parsedDays = Number(days);
+  if (Number.isFinite(parsedDays) && parsedDays <= 0) return [];
+  const safeDays = Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : MOCHI_DEDUP_DAYS;
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
   const cutoffMs = nowMs - safeDays * 24 * 60 * 60 * 1000;
   try {
@@ -1719,7 +1742,7 @@ async function recordMochiSeenHistory(post, reason = 'SEEN') {
 
   const nowIso = new Date().toISOString();
   const refTime = post.postedAt || post.scheduledAt || post.scheduledCompletedAt || nowIso;
-  const existing = await readMochiSeenHistory(MOCHI_DEDUP_DAYS);
+  const existing = await readMochiSeenHistory(365);
 
   const matchIdx = existing.findIndex(
     (it) =>
@@ -1766,28 +1789,67 @@ function addPostToExclusionSet(exclusionSet, item = {}) {
   for (const h of hashes) exclusionSet.imageHashes.add(h);
 }
 
+function formatDateDDMMYYYYVN(ms) {
+  if (!Number.isFinite(ms)) return '';
+  const vn = new Date(ms + 7 * 60 * 60 * 1000);
+  const dd = String(vn.getUTCDate()).padStart(2, '0');
+  const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = vn.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function recordExclusionDateMeta(exclusionSet, record, refMs) {
+  if (!exclusionSet || !exclusionSet.matchedDateByKey || !record) return;
+  const dateStr = formatDateDDMMYYYYVN(refMs);
+  if (!dateStr) return;
+  const id = extract1688OfferId(record.sourceOfferId || record.offerId) || extract1688OfferId(record.sourceUrl || record.detailUrl || record.url);
+  if (id && !exclusionSet.matchedDateByKey.has('id:' + id)) {
+    exclusionSet.matchedDateByKey.set('id:' + id, dateStr);
+  }
+  const normUrl = normalize1688OfferUrl(record.sourceUrl || record.detailUrl || record.url);
+  if (normUrl && !exclusionSet.matchedDateByKey.has('url:' + normUrl)) {
+    exclusionSet.matchedDateByKey.set('url:' + normUrl, dateStr);
+  }
+  const nt = normalizeMochiTitle(record.title || record.detailTitle);
+  if (nt.length >= 10 && !exclusionSet.matchedDateByKey.has('title:' + nt)) {
+    exclusionSet.matchedDateByKey.set('title:' + nt, dateStr);
+  }
+}
+
 function buildMochiExclusionSet(existingPosts = [], historyEntries = [], days = MOCHI_DEDUP_DAYS, now = new Date()) {
-  const safeDays = Number.isFinite(Number(days)) && Number(days) > 0 ? Number(days) : MOCHI_DEDUP_DAYS;
+  const parsedDays = Number(days);
+  const isDisabled = Number.isFinite(parsedDays) && parsedDays <= 0;
+  const safeDays = isDisabled ? 0 : (Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : MOCHI_DEDUP_DAYS);
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
-  const cutoffMs = nowMs - safeDays * 24 * 60 * 60 * 1000;
+  const cutoffMs = safeDays > 0 ? nowMs - safeDays * 24 * 60 * 60 * 1000 : Infinity;
 
   const exclusionSet = {
     offerIds: new Set(),
     normalizedUrls: new Set(),
     normTitles: new Set(),
     imageHashes: new Set(),
+    matchedDateByKey: new Map(),
     days: safeDays,
+    enabled: !isDisabled,
     activePostsBlocked: 0,
     historyBlocked: 0
   };
+
+  if (isDisabled) {
+    return exclusionSet;
+  }
 
   for (const p of existingPosts || []) {
     if (!p) continue;
     const st = String(p.status || '').toUpperCase();
     if (st === 'DRAFT' || st === 'PENDING' || st === 'FAILED') {
-      // Chan cung tat ca bai dang ton tai trong bang / hang cho
-      addPostToExclusionSet(exclusionSet, p);
-      exclusionSet.activePostsBlocked += 1;
+      const refTime = p.updatedAt || p.createdAt || p.scheduledAt;
+      const refMs = refTime ? new Date(refTime).getTime() : NaN;
+      if (!Number.isFinite(refMs) || refMs >= cutoffMs) {
+        addPostToExclusionSet(exclusionSet, p);
+        recordExclusionDateMeta(exclusionSet, p, refMs);
+        exclusionSet.activePostsBlocked += 1;
+      }
       continue;
     }
     if (st === 'DONE' || st === 'SCHEDULED') {
@@ -1798,6 +1860,7 @@ function buildMochiExclusionSet(existingPosts = [], historyEntries = [], days = 
       const refMs = refTime ? new Date(refTime).getTime() : NaN;
       if (Number.isFinite(refMs) && refMs >= cutoffMs) {
         addPostToExclusionSet(exclusionSet, p);
+        recordExclusionDateMeta(exclusionSet, p, refMs);
         exclusionSet.activePostsBlocked += 1;
       }
     }
@@ -1809,6 +1872,7 @@ function buildMochiExclusionSet(existingPosts = [], historyEntries = [], days = 
     const ms = t ? new Date(t).getTime() : NaN;
     if (!Number.isFinite(ms) || ms < cutoffMs) continue;
     addPostToExclusionSet(exclusionSet, h);
+    recordExclusionDateMeta(exclusionSet, h, ms);
     exclusionSet.historyBlocked += 1;
   }
 
@@ -1816,23 +1880,26 @@ function buildMochiExclusionSet(existingPosts = [], historyEntries = [], days = 
 }
 
 function isOfferExcluded(offer, exclusionSet) {
-  if (!offer || !exclusionSet) return { excluded: false, reason: '' };
+  if (!offer || !exclusionSet || exclusionSet.enabled === false) {
+    return { excluded: false, reason: '', matchedDate: '' };
+  }
+  const dateMap = exclusionSet.matchedDateByKey;
   const id1 = extract1688OfferId(offer.offerId || offer.sourceOfferId);
   if (id1 && exclusionSet.offerIds.has(id1)) {
-    return { excluded: true, reason: 'offerId' };
+    return { excluded: true, reason: 'offerId', matchedDate: (dateMap && dateMap.get('id:' + id1)) || '' };
   }
   const rawUrl = offer.detailUrl || offer.sourceUrl || offer.url || '';
   const id2 = extract1688OfferId(rawUrl);
   if (id2 && exclusionSet.offerIds.has(id2)) {
-    return { excluded: true, reason: 'urlOfferId' };
+    return { excluded: true, reason: 'urlOfferId', matchedDate: (dateMap && dateMap.get('id:' + id2)) || '' };
   }
   const normUrl = normalize1688OfferUrl(rawUrl);
   if (normUrl && exclusionSet.normalizedUrls.has(normUrl)) {
-    return { excluded: true, reason: 'cleanUrl' };
+    return { excluded: true, reason: 'cleanUrl', matchedDate: (dateMap && dateMap.get('url:' + normUrl)) || '' };
   }
   const nt = normalizeMochiTitle(offer.title || offer.detailTitle);
   if (nt.length >= 10 && exclusionSet.normTitles.has(nt)) {
-    return { excluded: true, reason: 'title' };
+    return { excluded: true, reason: 'title', matchedDate: (dateMap && dateMap.get('title:' + nt)) || '' };
   }
   return { excluded: false, reason: '' };
 }

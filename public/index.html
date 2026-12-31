@@ -4205,7 +4205,7 @@
             <input type="number" id="mc_scanLimitPerShop" min="3" max="30" value="15" />
           </div>
           <div style="width:165px;">
-            <label for="mc_scanTopPerShop" style="font-size:12px;margin-bottom:4px;">Chọn Top AI / shop (1–20)</label>
+            <label for="mc_scanTopPerShop" style="font-size:12px;margin-bottom:4px;">AI chọn(sản phẩm)/Shop</label>
             <input type="number" id="mc_scanTopPerShop" min="1" max="20" value="2" />
           </div>
           <div style="width:140px;">
@@ -4213,16 +4213,20 @@
             <input type="number" id="mc_exchangeRateCny" min="1" step="100" value="4000" />
           </div>
           <div style="width:145px;">
-            <label for="mc_fixedMarkupVnd" style="font-size:12px;margin-bottom:4px;">Cộng cứng (đ)</label>
+            <label for="mc_fixedMarkupVnd" style="font-size:12px;margin-bottom:4px;">Cộng vào tính COST (đ)</label>
             <input type="number" id="mc_fixedMarkupVnd" min="0" step="1000" value="70000" />
           </div>
           <div style="width:175px;">
-            <label for="mc_maxShopsPerRun" style="font-size:12px;margin-bottom:4px;">Tối đa shop / phiên (0=tất cả)</label>
+            <label for="mc_maxShopsPerRun" style="font-size:12px;margin-bottom:4px;">Số shop / phiên (0 là tất cả)</label>
             <input type="number" id="mc_maxShopsPerRun" min="0" max="200" value="0" />
           </div>
           <div style="width:185px;">
-            <label for="mc_maxDraftsPerRun" style="font-size:12px;margin-bottom:4px;">Đủ DRAFT / phiên dừng (0=tất cả)</label>
+            <label for="mc_maxDraftsPerRun" style="font-size:12px;margin-bottom:4px;">DRAFT / phiên(đủ là dừng)</label>
             <input type="number" id="mc_maxDraftsPerRun" min="0" max="500" value="0" />
+          </div>
+          <div style="width:195px;">
+            <label for="mc_skipDuplicateDays" style="font-size:12px;margin-bottom:4px;">Bỏ qua mẫu trùng (ngày) (0=tắt)</label>
+            <input type="number" id="mc_skipDuplicateDays" min="0" max="365" value="20" />
           </div>
           <button type="button" id="mc_btnSavePhase2Config" class="outline" onclick="mcSavePhase2CostConfig()">💾 Lưu cấu hình</button>
         </div>
@@ -6335,6 +6339,11 @@
             const md = Number(c.maxDraftsPerRun);
             document.getElementById('mc_maxDraftsPerRun').value = Number.isInteger(md) && md >= 0 ? md : 0;
           }
+          if (document.getElementById('mc_skipDuplicateDays')) {
+            const sd = Number(c.skipDuplicateDays);
+            document.getElementById('mc_skipDuplicateDays').value =
+              c.skipDuplicateDays !== undefined && c.skipDuplicateDays !== null && Number.isInteger(sd) && sd >= 0 ? sd : 20;
+          }
           document.getElementById('mc_geminiApiKey').value = '';
           mcConfigInitialized = true;
         }
@@ -6779,18 +6788,21 @@
       const markupEl = document.getElementById('mc_fixedMarkupVnd');
       const maxShopsEl = document.getElementById('mc_maxShopsPerRun');
       const maxDraftsEl = document.getElementById('mc_maxDraftsPerRun');
+      const skipDupEl = document.getElementById('mc_skipDuplicateDays');
       const limitRaw = limitEl ? String(limitEl.value || '').trim() : '';
       const topRaw = topEl ? String(topEl.value || '').trim() : '';
       const rateRaw = rateEl ? String(rateEl.value || '').trim() : '';
       const markupRaw = markupEl ? String(markupEl.value || '').trim() : '';
       const maxShopsRaw = maxShopsEl ? String(maxShopsEl.value || '').trim() : '0';
       const maxDraftsRaw = maxDraftsEl ? String(maxDraftsEl.value || '').trim() : '0';
+      const skipDupRaw = skipDupEl ? String(skipDupEl.value || '').trim() : '20';
       const scanLimitPerShop = limitRaw === '' ? NaN : Number(limitRaw);
       const scanTopPerShop = topRaw === '' ? NaN : Number(topRaw);
       const exchangeRateCny = rateRaw === '' ? NaN : Number(rateRaw);
       const fixedMarkupVnd = markupRaw === '' ? NaN : Number(markupRaw);
       const maxShopsPerRun = maxShopsRaw === '' ? 0 : Number(maxShopsRaw);
       const maxDraftsPerRun = maxDraftsRaw === '' ? 0 : Number(maxDraftsRaw);
+      const skipDuplicateDays = skipDupRaw === '' ? 0 : Number(skipDupRaw);
 
       if (!Number.isInteger(scanLimitPerShop) || scanLimitPerShop < 1) {
         return { ok: false, error: 'Số mẫu quét / shop không hợp lệ — vui lòng nhập số nguyên dương (>= 1).' };
@@ -6810,6 +6822,9 @@
       if (!Number.isInteger(maxDraftsPerRun) || maxDraftsPerRun < 0 || maxDraftsPerRun > 500) {
         return { ok: false, error: 'Đủ DRAFT / phiên dừng không hợp lệ — vui lòng nhập số nguyên từ 0 đến 500 (0 = tất cả).' };
       }
+      if (!Number.isInteger(skipDuplicateDays) || skipDuplicateDays < 0 || skipDuplicateDays > 365) {
+        return { ok: false, error: 'Bỏ qua mẫu trùng (ngày) không hợp lệ — vui lòng nhập số nguyên từ 0 đến 365 (0 = tắt).' };
+      }
       return {
         ok: true,
         scanLimitPerShop,
@@ -6817,7 +6832,8 @@
         exchangeRateCny,
         fixedMarkupVnd: Math.round(fixedMarkupVnd),
         maxShopsPerRun,
-        maxDraftsPerRun
+        maxDraftsPerRun,
+        skipDuplicateDays
       };
     }
 
@@ -6838,7 +6854,8 @@
             exchangeRateCny: chk.exchangeRateCny,
             fixedMarkupVnd: chk.fixedMarkupVnd,
             maxShopsPerRun: chk.maxShopsPerRun,
-            maxDraftsPerRun: chk.maxDraftsPerRun
+            maxDraftsPerRun: chk.maxDraftsPerRun,
+            skipDuplicateDays: chk.skipDuplicateDays
           })
         });
         const data = await res.json();
@@ -6848,7 +6865,7 @@
         }
         mcSetNotice(
           'mc_phase2ConfigNotice',
-          '✅ Đã lưu Giai đoạn 2: Quét ' + chk.scanLimitPerShop + ' mẫu/shop · Top AI ' + chk.scanTopPerShop + ' · Tỉ giá ' + mcFormatNum(chk.exchangeRateCny) + 'đ · Cộng cứng ' + mcFormatVnd(chk.fixedMarkupVnd) + ' · Max shop/phiên: ' + (chk.maxShopsPerRun || 'tất cả') + ' · Max DRAFT/phiên: ' + (chk.maxDraftsPerRun || 'tất cả'),
+          '✅ Đã lưu Giai đoạn 2: Quét ' + chk.scanLimitPerShop + ' mẫu/shop · Top AI ' + chk.scanTopPerShop + ' · Tỉ giá ' + mcFormatNum(chk.exchangeRateCny) + 'đ · Cộng cứng ' + mcFormatVnd(chk.fixedMarkupVnd) + ' · Max shop/phiên: ' + (chk.maxShopsPerRun || 'tất cả') + ' · Max DRAFT/phiên: ' + (chk.maxDraftsPerRun || 'tất cả') + ' · Bỏ qua trùng: ' + (chk.skipDuplicateDays > 0 ? (chk.skipDuplicateDays + ' ngày') : 'tắt'),
           false
         );
         if (typeof mcSyncCostAndCaption === 'function') mcSyncCostAndCaption(false);
@@ -6871,12 +6888,13 @@
       const topPerShop = chk.scanTopPerShop;
       const maxShopsPerRun = chk.maxShopsPerRun;
       const maxDraftsPerRun = chk.maxDraftsPerRun;
+      const skipDuplicateDays = chk.skipDuplicateDays;
       mcRenderScanStatus({ running: true, phase: 'OPENING', message: 'Đang khởi chạy quét Shop 1688...' });
       try {
         const res = await fetch('/api/mochi/scan-1688', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ limitPerShop, topPerShop, maxShopsPerRun, maxDraftsPerRun })
+          body: JSON.stringify({ limitPerShop, topPerShop, maxShopsPerRun, maxDraftsPerRun, skipDuplicateDays })
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Không thể bắt đầu quét 1688');
