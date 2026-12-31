@@ -17,12 +17,26 @@ const MOCHI_PROFILE_FB_DIR = path.join(MOCHI_PROFILES_ROOT, 'chrome_profile_fb')
 const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.jfif']);
 const VALID_STATUSES = new Set(['DRAFT', 'PENDING', 'SCHEDULED', 'DONE', 'FAILED']);
 const VALID_THREADS_STATUSES = new Set(['IDLE', 'PENDING', 'SCHEDULED', 'DONE', 'FAILED']);
+const VALID_FANPAGE_STATUSES = new Set(['NONE', 'SCHEDULED', 'DONE', 'FAILED']);
+
+function extractFbPageId(rawUrlOrId) {
+  const s = String(rawUrlOrId || '').trim();
+  if (!s) return '';
+  if (/^\d{5,30}$/.test(s)) return s;
+  const assetMatch = s.match(/[?&]asset_id=(\d{5,30})/i) || s.match(/asset_id=(\d{5,30})/i);
+  if (assetMatch) return assetMatch[1];
+  const pageIdMatch = s.match(/[?&]page_id=(\d{5,30})/i);
+  if (pageIdMatch) return pageIdMatch[1];
+  return '';
+}
 
 const DEFAULT_EXCHANGE_RATE_CNY = 4000;
 const DEFAULT_FIXED_MARKUP_VND = 70000;
 
 const DEFAULT_MOCHI_CONFIG = Object.freeze({
   fbGroupUrl: '',
+  fbPageUrl: '',
+  fbPageId: '',
   threadsCommunity: '',
   mediaDir: DEFAULT_MOCHI_MEDIA_DIR,
   shopUrls: [],
@@ -184,6 +198,8 @@ function normalizeConfig(raw = {}) {
   const skipDupNum = hasSkipDup ? Math.floor(Number(raw.skipDuplicateDays)) : NaN;
   return {
     fbGroupUrl: String(raw.fbGroupUrl || '').trim(),
+    fbPageUrl: String(raw.fbPageUrl || '').trim(),
+    fbPageId: extractFbPageId(raw.fbPageId || raw.fbPageUrl),
     threadsCommunity: String(raw.threadsCommunity || '').replace(/\s+/g, ' ').trim().slice(0, 120),
     mediaDir,
     shopUrls: normalizeShopUrls(raw.shopUrls),
@@ -233,6 +249,14 @@ async function saveMochiConfig(patch = {}) {
   const next = { ...current };
 
   if (patch.fbGroupUrl !== undefined) next.fbGroupUrl = String(patch.fbGroupUrl || '').trim();
+  if (patch.fbPageUrl !== undefined) {
+    next.fbPageUrl = String(patch.fbPageUrl || '').trim();
+    const extractedId = extractFbPageId(next.fbPageUrl);
+    if (extractedId || !next.fbPageUrl) next.fbPageId = extractedId;
+  }
+  if (patch.fbPageId !== undefined) {
+    next.fbPageId = extractFbPageId(patch.fbPageId);
+  }
   if (patch.threadsCommunity !== undefined) {
     next.threadsCommunity = String(patch.threadsCommunity || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   }
@@ -450,6 +474,8 @@ function sanitizeConfigForUi(config) {
   const effective = resolveEffectiveGeminiApiKey(config);
   return {
     fbGroupUrl: config.fbGroupUrl,
+    fbPageUrl: String(config.fbPageUrl || '').trim(),
+    fbPageId: extractFbPageId(config.fbPageId || config.fbPageUrl),
     threadsCommunity: String(config.threadsCommunity || '').trim(),
     mediaDir: config.mediaDir,
     shopUrls: config.shopUrls,
@@ -823,6 +849,44 @@ function getEligibleMochiThreadsPosts(posts = [], nowMs = Date.now(), minLeadMin
     .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
 }
 
+function normalizePostFanpageState(rawFanpage) {
+  if (!rawFanpage || typeof rawFanpage !== 'object') {
+    return { status: 'NONE', scheduledAt: null, postedAt: null, pageUrl: '', errorMessage: '', updatedAt: null };
+  }
+  const stUpper = String(rawFanpage.status || 'NONE').trim().toUpperCase();
+  const mapped = stUpper === 'IDLE' || !stUpper ? 'NONE' : stUpper;
+  const status = VALID_FANPAGE_STATUSES.has(mapped) ? mapped : 'NONE';
+  const rawSched = String(rawFanpage.scheduledAt || '').trim();
+  const scheduledAt = rawSched && Number.isFinite(new Date(rawSched).getTime()) ? rawSched : null;
+  const rawPosted = String(rawFanpage.postedAt || '').trim();
+  const postedAt = rawPosted && Number.isFinite(new Date(rawPosted).getTime()) ? rawPosted : null;
+  const pageUrl = String(rawFanpage.pageUrl || '').trim();
+  const errorMessage = String(rawFanpage.errorMessage || '').trim();
+  const rawUpdated = String(rawFanpage.updatedAt || '').trim();
+  const updatedAt = rawUpdated && Number.isFinite(new Date(rawUpdated).getTime()) ? rawUpdated : null;
+  return { status, scheduledAt, postedAt, pageUrl, errorMessage, updatedAt };
+}
+
+function getEligibleMochiFanpagePosts(posts = [], nowMs = Date.now(), minLeadMinutes = 20) {
+  const safeNow = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const safeLeadMs = Math.max(0, Number(minLeadMinutes) || 0) * 60 * 1000;
+  const minAllowedMs = safeNow + safeLeadMs;
+
+  return (Array.isArray(posts) ? posts : [])
+    .filter((p) => {
+      if (!p || typeof p !== 'object') return false;
+      const fbStatus = String(p.status || '').toUpperCase();
+      if (fbStatus === 'DRAFT' || fbStatus === 'FAILED') return false;
+      const schedMs = p.scheduledAt ? new Date(p.scheduledAt).getTime() : NaN;
+      if (!Number.isFinite(schedMs) || schedMs < minAllowedMs) return false;
+      const fpState = normalizePostFanpageState(p.fanpage);
+      if (fpState.status === 'SCHEDULED' || fpState.status === 'DONE') return false;
+      return true;
+    })
+    .slice()
+    .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+}
+
 function normalizePostRecord(raw = {}, costOptions = null) {
   const statusUpper = String(raw.status || 'DRAFT').toUpperCase();
   const status = VALID_STATUSES.has(statusUpper) ? statusUpper : 'DRAFT';
@@ -935,7 +999,8 @@ function normalizePostRecord(raw = {}, costOptions = null) {
     aiScore: Number.isFinite(Number(raw.aiScore)) ? Number(raw.aiScore) : null,
     aiReason: String(raw.aiReason || '').trim(),
     sizeNote: String(raw.sizeNote || '').trim(),
-    ...(raw.threads && typeof raw.threads === 'object' ? { threads: normalizePostThreadsState(raw.threads) } : {})
+    ...(raw.threads && typeof raw.threads === 'object' ? { threads: normalizePostThreadsState(raw.threads) } : {}),
+    ...(raw.fanpage && typeof raw.fanpage === 'object' ? { fanpage: normalizePostFanpageState(raw.fanpage) } : {})
   };
 }
 
@@ -1059,6 +1124,27 @@ async function updateMochiPostThreadsStatus(postId, threadsPatch = {}) {
     posts[idx] = {
       ...prev,
       threads: nextThreads
+    };
+    await writeJsonAtomic(MOCHI_POSTS_FILE, posts);
+    return posts[idx];
+  });
+}
+
+async function updateMochiPostFanpageStatus(postId, fanpagePatch = {}) {
+  return enqueuePostsWrite(async () => {
+    const posts = await readMochiPosts();
+    const idx = posts.findIndex((p) => p.id === postId);
+    if (idx < 0) return null;
+    const prev = posts[idx];
+    const nextFanpage = normalizePostFanpageState({
+      ...(prev.fanpage && typeof prev.fanpage === 'object' ? prev.fanpage : {}),
+      ...(fanpagePatch && typeof fanpagePatch === 'object' ? fanpagePatch : {}),
+      updatedAt: toVietnamIsoString(new Date())
+    });
+    // Tuyet doi giu nguyen toan bo truong Facebook Group va Threads, chi cap nhat object con fanpage
+    posts[idx] = {
+      ...prev,
+      fanpage: nextFanpage
     };
     await writeJsonAtomic(MOCHI_POSTS_FILE, posts);
     return posts[idx];
@@ -2416,11 +2502,15 @@ module.exports = {
   computePushToQueuePlan,
   pushMochiPostsToQueue,
   returnMochiPostToDraft,
+  extractFbPageId,
   normalizePostThreadsState,
   getEligibleMochiThreadsPosts,
+  normalizePostFanpageState,
+  getEligibleMochiFanpagePosts,
   upsertMochiPost,
   updateMochiPostStatus,
   updateMochiPostThreadsStatus,
+  updateMochiPostFanpageStatus,
   deleteMochiPost,
   getMochiPostById,
   saveMochiMediaBuffer,

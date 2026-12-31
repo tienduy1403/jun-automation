@@ -40,7 +40,10 @@ const {
   startMochiScan1688InBackground,
   openMochiLoginBrowser,
   generateMochiAiContent,
-  startMochiPostInBackground
+  startMochiPostInBackground,
+  isChromeProfileLockedByProcess,
+  cleanupOrphanProfileLocks,
+  isChromeChannelMissingError
 } = require('./mochiWorker');
 const {
   getMochiThreadsStatus,
@@ -48,6 +51,13 @@ const {
   openMochiThreadsLoginBrowser,
   startMochiThreadsScheduleBatchInBackground
 } = require('./mochiThreadsWorker');
+const {
+  MOCHI_PROFILE_FB_DIR,
+  buildFanpageComposerUrl,
+  getMochiFanpageStatus,
+  stopMochiFanpageScheduleBatch,
+  startMochiFanpageScheduleBatchInBackground
+} = require('./mochiFanpageWorker');
 const { launchShopeePersistentContext } = require('./recordShopee');
 const {
   resolveMediaInputDir,
@@ -220,6 +230,83 @@ async function listRecentScreenshots() {
 
 let isPickingFolder = false;
 let shopeeLoginContext = null;
+
+let mochiFanpageProfileOpening = false;
+let mochiFanpageProfileContext = null;
+
+async function openMochiFanpageProfileBrowser() {
+  if (getMochiFanpageStatus().running) {
+    throw new Error('Đang chạy lên lịch Fanpage Facebook. Vui lòng đợi hoặc bấm dừng trước khi mở Profile Fanpage-FB.');
+  }
+  if (getMochiScheduleStatus().running || getMochiWorkerStatus().running) {
+    throw new Error('Đang chạy đăng/lên lịch Facebook Group (dùng chung profile Chrome FB). Vui lòng đợi xong rồi mở Profile Fanpage-FB.');
+  }
+  if (getMochiScanStatus().running) {
+    throw new Error('Đang chạy quét shop 1688. Vui lòng đợi hoặc bấm dừng trước khi mở Profile Fanpage-FB.');
+  }
+  if (mochiFanpageProfileOpening) {
+    return { ok: true, message: 'Đang mở cửa sổ Chrome Profile Fanpage-FB...' };
+  }
+  if (mochiFanpageProfileContext) {
+    try {
+      const pages = mochiFanpageProfileContext.pages();
+      if (pages.length > 0 && !pages[0].isClosed()) {
+        await pages[0].bringToFront().catch(() => {});
+        return { ok: true, message: 'Cửa sổ Chrome Profile Fanpage-FB đang mở sẵn.' };
+      }
+    } catch (_) {}
+    mochiFanpageProfileContext = null;
+  }
+
+  const lockCheck = isChromeProfileLockedByProcess(MOCHI_PROFILE_FB_DIR);
+  if (lockCheck && lockCheck.locked) {
+    throw new Error(`Profile Chrome Facebook (dùng chung Group-FB & Fanpage-FB) đang được mở bởi tiến trình khác (PID: ${(lockCheck.pids || []).join(', ')}). Vui lòng đóng cửa sổ Chrome Facebook Mochi đang mở trước.`);
+  }
+  await cleanupOrphanProfileLocks(MOCHI_PROFILE_FB_DIR);
+
+  mochiFanpageProfileOpening = true;
+  try {
+    const config = await loadMochiConfig();
+    let targetUrl = 'https://business.facebook.com/';
+    try {
+      targetUrl = buildFanpageComposerUrl(config);
+    } catch (_) {
+      targetUrl = 'https://business.facebook.com/';
+    }
+    const launchOpts = {
+      channel: 'chrome',
+      headless: false,
+      viewport: null,
+      args: ['--disable-blink-features=AutomationControlled']
+    };
+    let ctx;
+    try {
+      ctx = await chromium.launchPersistentContext(MOCHI_PROFILE_FB_DIR, launchOpts);
+    } catch (err) {
+      if (isChromeChannelMissingError(err)) {
+        const fbOpts = { ...launchOpts };
+        delete fbOpts.channel;
+        ctx = await chromium.launchPersistentContext(MOCHI_PROFILE_FB_DIR, fbOpts);
+      } else {
+        throw err;
+      }
+    }
+    mochiFanpageProfileContext = ctx;
+    ctx.on('close', () => {
+      if (mochiFanpageProfileContext === ctx) mochiFanpageProfileContext = null;
+    });
+    const page = ctx.pages()[0] || (await ctx.newPage());
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    return {
+      ok: true,
+      profileDir: MOCHI_PROFILE_FB_DIR,
+      targetUrl,
+      message: `Đã mở Profile Fanpage-FB (${targetUrl}). Hãy thao tác/đăng nhập rồi đóng cửa sổ trước khi chạy lên lịch.`
+    };
+  } finally {
+    mochiFanpageProfileOpening = false;
+  }
+}
 
 async function handleRequest(req, res) {
   const urlPath = (req.url || '/').split('?')[0];
@@ -1733,6 +1820,7 @@ function getRunningChannelsList() {
         scan: getMochiScanStatus(),
         schedule: getMochiScheduleStatus(),
         threadsSchedule: getMochiThreadsStatus(),
+        fanpageSchedule: getMochiFanpageStatus(),
         geminiModels: DEFAULT_GEMINI_MODELS_FALLBACK,
         mediaStats
       });
@@ -1758,7 +1846,25 @@ function getRunningChannelsList() {
     }
 
     if (req.method === 'POST' && urlPath === '/api/mochi/login-fb') {
+      if (getMochiFanpageStatus().running) {
+        sendJson(res, 409, { error: 'Đang chạy lên lịch Fanpage Facebook (dùng chung profile Chrome FB). Vui lòng đợi xong rồi mở Profile Group-FB.' });
+        return;
+      }
+      if (getMochiScanStatus().running) {
+        sendJson(res, 409, { error: 'Đang chạy quét shop 1688. Vui lòng đợi hoặc bấm dừng trước khi mở Profile Group-FB.' });
+        return;
+      }
+      if (mochiFanpageProfileOpening || mochiFanpageProfileContext) {
+        sendJson(res, 409, { error: 'Cửa sổ Profile Fanpage-FB đang mở (dùng chung chrome_profile_fb). Vui lòng đóng cửa sổ đó trước khi mở Profile Group-FB.' });
+        return;
+      }
       const result = await openMochiLoginBrowser('fb');
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/open-profile-fanpage') {
+      const result = await openMochiFanpageProfileBrowser();
       sendJson(res, 200, result);
       return;
     }
@@ -1957,6 +2063,23 @@ function getRunningChannelsList() {
 
     if (req.method === 'POST' && urlPath === '/api/mochi/threads-schedule-stop') {
       const result = stopMochiThreadsScheduleBatch();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/api/mochi/fanpage-status') {
+      sendJson(res, 200, { ok: true, fanpageSchedule: getMochiFanpageStatus() });
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/fanpage-schedule-batch') {
+      const result = await startMochiFanpageScheduleBatchInBackground();
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/api/mochi/fanpage-schedule-stop') {
+      const result = stopMochiFanpageScheduleBatch();
       sendJson(res, 200, result);
       return;
     }

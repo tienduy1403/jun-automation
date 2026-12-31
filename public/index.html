@@ -474,10 +474,10 @@
       padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
     }
     .mc-sticky-bottom-inner {
-      max-width: 1680px;
+      max-width: 1840px;
       margin: 0 auto;
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       align-items: stretch;
       gap: 0;
     }
@@ -508,7 +508,8 @@
     }
     .mc-btn-scan-sticky,
     .mc-btn-sched-sticky,
-    .mc-btn-threads-sticky {
+    .mc-btn-threads-sticky,
+    .mc-btn-fanpage-sticky {
       border: none;
       color: #fff;
       font-weight: 700;
@@ -536,16 +537,22 @@
       background: linear-gradient(135deg, #111827, #374151);
       box-shadow: 0 2px 8px rgba(17, 24, 39, 0.25);
     }
+    .mc-btn-fanpage-sticky {
+      background: linear-gradient(135deg, #1877f2, #1d4ed8);
+      box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+    }
     .mc-btn-scan-sticky:hover:not(:disabled),
     .mc-btn-sched-sticky:hover:not(:disabled),
-    .mc-btn-threads-sticky:hover:not(:disabled) {
+    .mc-btn-threads-sticky:hover:not(:disabled),
+    .mc-btn-fanpage-sticky:hover:not(:disabled) {
       transform: translateY(-1px);
       filter: brightness(1.08);
       box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3);
     }
     .mc-btn-scan-sticky:disabled,
     .mc-btn-sched-sticky:disabled,
-    .mc-btn-threads-sticky:disabled {
+    .mc-btn-threads-sticky:disabled,
+    .mc-btn-fanpage-sticky:disabled {
       opacity: 0.55;
       cursor: not-allowed;
       transform: none;
@@ -631,7 +638,7 @@
       70% { box-shadow: 0 0 0 7px rgba(249, 115, 22, 0); }
       100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
     }
-    @media (max-width: 1200px) {
+    @media (max-width: 1380px) {
       #tab-mochi {
         padding-bottom: calc(164px + env(safe-area-inset-bottom)) !important;
       }
@@ -4164,6 +4171,10 @@
             <label for="mc_threadsCommunity" style="font-size:12px;margin-bottom:4px;">Cộng đồng Threads (tùy chọn — để trống nếu không gắn)</label>
             <input type="text" id="mc_threadsCommunity" placeholder="VD: Thời trang trẻ em / Mẹ &amp; Bé..." />
           </div>
+          <div style="margin-top:10px;">
+            <label for="mc_fbPageUrl" style="font-size:12px;margin-bottom:4px;">Fanpage Facebook — Page ID (<code>asset_id</code>) hoặc link Meta Business Suite</label>
+            <input type="text" id="mc_fbPageUrl" placeholder="VD: 926506747218417 hoặc https://business.facebook.com/latest/composer?asset_id=..." />
+          </div>
           <div style="font-size:12px;color:var(--muted);margin-top:6px;">
             3 Chrome profile tách riêng: <code>chrome_profile_1688</code>, <code>chrome_profile_fb</code> và <code>chrome_profile_threads</code>.
           </div>
@@ -4191,8 +4202,9 @@
       <div class="mochi-actions-row" style="margin-top:14px;">
         <button type="button" class="primary" onclick="mcSaveConfig()">💾 Lưu cấu hình</button>
         <button type="button" class="outline" onclick="mcOpenLogin('1688')">🔐 Đăng nhập 1688</button>
-        <button type="button" class="outline" onclick="mcOpenLogin('fb')">🔐 Đăng nhập Facebook Mochi</button>
-        <button type="button" class="outline" onclick="mcOpenLogin('threads')">🔐 Đăng nhập Threads Mochi</button>
+        <button type="button" class="outline" onclick="mcOpenLogin('fb')">🌐 Mở Profile Group-FB</button>
+        <button type="button" class="outline" onclick="mcOpenLogin('fanpage')">📘 Mở Profile Fanpage-FB</button>
+        <button type="button" class="outline" onclick="mcOpenLogin('threads')">🧵 Mở Profile Threads</button>
         <button type="button" class="outline" onclick="mcCleanupOrphans()">🧹 Dọn ảnh thừa (mồ côi)</button>
       </div>
       <div id="mc_configNotice" style="font-size:13px;margin-top:8px;"></div>
@@ -4512,6 +4524,17 @@
           <div id="mc_threadsStatusBox" class="mc-sticky-status-pill" title="Sẵn sàng lên lịch Threads">
             <span id="mc_threadsStatusDot" class="mc-status-dot"></span>
             <div id="mc_threadsStatusText" class="mc-sticky-status-text">Sẵn sàng lên lịch Threads</div>
+          </div>
+        </div>
+        <div class="mc-sticky-cluster">
+          <div class="mc-sticky-actions">
+            <button type="button" id="mc_btnFanpageScheduleBatch" class="mc-btn-fanpage-sticky" onclick="mcStartFanpageScheduleBatch()">📘 Chạy lên lịch Fanpage</button>
+            <button type="button" id="mc_btnStopFanpageSchedule" class="danger" onclick="mcStopFanpageScheduleBatch()" style="display:none;padding:6px 10px;font-size:12px;border-radius:7px;white-space:nowrap;flex-shrink:0;">⏹ Dừng</button>
+            <span id="mochiFanpageScheduledBadge" class="mc-sticky-queue-badge is-empty" title="Số bài đã lên lịch Fanpage / Tổng số bài đã lên lịch Facebook">0/0 bài</span>
+          </div>
+          <div id="mc_fanpageStatusBox" class="mc-sticky-status-pill" title="Sẵn sàng lên lịch Fanpage">
+            <span id="mc_fanpageStatusDot" class="mc-status-dot"></span>
+            <div id="mc_fanpageStatusText" class="mc-sticky-status-text">Sẵn sàng lên lịch Fanpage</div>
           </div>
         </div>
       </div>
@@ -5968,6 +5991,20 @@
       return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:10.5px;">🧵 Threads: Chưa lên lịch</span></div>';
     }
 
+    function mcBuildFanpageStatusBadgeHtml(p, isPublishedSection) {
+      const fpState = (p && p.fanpage && typeof p.fanpage === 'object') ? p.fanpage : { status: 'NONE', errorMessage: '' };
+      const fpSt = String(fpState.status || 'NONE').toUpperCase();
+      if (fpSt === 'SCHEDULED' || fpSt === 'DONE') {
+        const label = (fpSt === 'DONE' || isPublishedSection) ? 'Đã đăng' : 'Đã lên lịch';
+        return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#dbeafe;color:#1d4ed8;border:1px solid #93c5fd;font-size:10.5px;">📘 Fanpage: ' + label + '</span></div>';
+      }
+      if (fpSt === 'FAILED') {
+        const fpErr = String(fpState.errorMessage || 'Lỗi lên lịch Fanpage');
+        return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;" title="' + escapeHtml(fpErr) + '">📘 Fanpage: Lỗi</span><div style="font-size:10.5px;color:#b91c1c;margin-top:2px;max-width:165px;word-break:break-word;" title="' + escapeHtml(fpErr) + '">' + escapeHtml(fpErr.slice(0, 70)) + (fpErr.length > 70 ? '…' : '') + '</div></div>';
+      }
+      return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:10.5px;">📘 Fanpage: Chưa lên lịch</span></div>';
+    }
+
     function mcRenderScheduledTable(posts) {
       const tbody = document.getElementById('mc_scheduledBody');
       const badge = document.getElementById('mc_scheduledCountBadge');
@@ -5989,6 +6026,16 @@
         stickyThreadsBadge.textContent = threadsScheduledCount + '/' + scheduledList.length + ' bài';
         stickyThreadsBadge.classList.toggle('is-empty', scheduledList.length === 0);
         stickyThreadsBadge.classList.toggle('is-complete', scheduledList.length > 0 && threadsScheduledCount === scheduledList.length);
+      }
+      const fanpageScheduledCount = scheduledList.filter((p) => {
+        const fpSt = p && p.fanpage && typeof p.fanpage === 'object' ? String(p.fanpage.status || '').toUpperCase() : '';
+        return fpSt === 'SCHEDULED' || fpSt === 'DONE';
+      }).length;
+      const stickyFanpageBadge = document.getElementById('mochiFanpageScheduledBadge');
+      if (stickyFanpageBadge) {
+        stickyFanpageBadge.textContent = fanpageScheduledCount + '/' + scheduledList.length + ' bài';
+        stickyFanpageBadge.classList.toggle('is-empty', scheduledList.length === 0);
+        stickyFanpageBadge.classList.toggle('is-complete', scheduledList.length > 0 && fanpageScheduledCount === scheduledList.length);
       }
 
       const getSortMs = (p) => {
@@ -6060,7 +6107,8 @@
             '<div style="font-size:11px;color:#5b21b6;margin-top:2px;">Đã đặt trên FB</div>'
           : '<span style="font-size:12px;color:var(--muted);">—</span>';
         const threadsBadgeHtml = mcBuildThreadsStatusBadgeHtml(p, false);
-        const statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;">ĐÃ LÊN LỊCH FB</span>' + threadsBadgeHtml;
+        const fanpageBadgeHtml = mcBuildFanpageStatusBadgeHtml(p, false);
+        const statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;">ĐÃ LÊN LỊCH FB</span>' + threadsBadgeHtml + fanpageBadgeHtml;
 
         return '<tr>' +
           '<td>' + thumbHtml + '</td>' +
@@ -6168,7 +6216,7 @@
             '<div style="font-size:11px;color:#059669;margin-top:2px;">Đã qua giờ hẹn (lịch FB)</div>';
           statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ecfdf5;color:#047857;border:1px solid #6ee7b7;">ĐÃ ĐẾN GIỜ ĐĂNG</span>';
         }
-        statusBadgeHtml += mcBuildThreadsStatusBadgeHtml(p, true);
+        statusBadgeHtml += mcBuildThreadsStatusBadgeHtml(p, true) + mcBuildFanpageStatusBadgeHtml(p, true);
 
         return '<tr>' +
           '<td>' + thumbHtml + '</td>' +
@@ -6293,6 +6341,9 @@
           if (document.getElementById('mc_threadsCommunity')) {
             document.getElementById('mc_threadsCommunity').value = c.threadsCommunity || '';
           }
+          if (document.getElementById('mc_fbPageUrl')) {
+            document.getElementById('mc_fbPageUrl').value = c.fbPageUrl || c.fbPageId || '';
+          }
           document.getElementById('mc_mediaDir').value = c.mediaDir || 'E:\\My Drive\\WorkSpace\\Mochi';
           document.getElementById('mc_shopUrls').value = Array.isArray(c.shopUrls) ? c.shopUrls.join('\n') : '';
           document.getElementById('mc_criteria').value = c.criteria || '';
@@ -6387,8 +6438,10 @@
         mcRenderScheduleStatus(sched);
         const threadsSched = data.threadsSchedule || {};
         mcRenderThreadsScheduleStatus(threadsSched);
+        const fanpageSched = data.fanpageSchedule || {};
+        mcRenderFanpageScheduleStatus(fanpageSched);
 
-        const anyRunning = Boolean(w.running || scan.running || sched.running || threadsSched.running);
+        const anyRunning = Boolean(w.running || scan.running || sched.running || threadsSched.running || fanpageSched.running);
         if (anyRunning && !mcPollTimer) {
           mcPollTimer = setInterval(() => loadMochiState(false), 2500);
         } else if (!anyRunning && mcPollTimer) {
@@ -6431,6 +6484,7 @@
         const payload = {
           fbGroupUrl: document.getElementById('mc_fbGroupUrl').value.trim(),
           threadsCommunity: document.getElementById('mc_threadsCommunity') ? document.getElementById('mc_threadsCommunity').value.trim() : '',
+        fbPageUrl: document.getElementById('mc_fbPageUrl') ? document.getElementById('mc_fbPageUrl').value.trim() : '',
           mediaDir: document.getElementById('mc_mediaDir').value.trim(),
           shopUrls: document.getElementById('mc_shopUrls').value,
           criteria: document.getElementById('mc_criteria').value.trim(),
@@ -6474,16 +6528,19 @@
     }
 
     async function mcOpenLogin(target) {
-      const endpoint = target === '1688'
-        ? '/api/mochi/login-1688'
-        : (target === 'threads' ? '/api/mochi/login-threads' : '/api/mochi/login-fb');
-      const label = target === '1688' ? '1688' : (target === 'threads' ? 'Threads Mochi' : 'Facebook Mochi');
-      mcSetNotice('mc_configNotice', 'Đang mở cửa sổ Chrome đăng nhập ' + label + '...', false);
+      const routeMap = {
+        '1688': { endpoint: '/api/mochi/login-1688', label: '1688' },
+        'fb': { endpoint: '/api/mochi/login-fb', label: 'Profile Group-FB' },
+        'fanpage': { endpoint: '/api/mochi/open-profile-fanpage', label: 'Profile Fanpage-FB' },
+        'threads': { endpoint: '/api/mochi/login-threads', label: 'Profile Threads' }
+      };
+      const item = routeMap[target] || routeMap['fb'];
+      mcSetNotice('mc_configNotice', 'Đang mở cửa sổ Chrome ' + item.label + '...', false);
       try {
-        const res = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const res = await fetch(item.endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Không mở được trình duyệt đăng nhập');
-        mcSetNotice('mc_configNotice', data.message || 'Đã mở cửa sổ đăng nhập.', false);
+        if (!res.ok) throw new Error(data.error || 'Không mở được trình duyệt ' + item.label);
+        mcSetNotice('mc_configNotice', data.message || ('Đã mở cửa sổ ' + item.label + '.'), false);
       } catch (err) {
         mcSetNotice('mc_configNotice', 'Lỗi: ' + err.message, true);
       }
@@ -7140,6 +7197,90 @@
         mcRenderThreadsScheduleStatus({ running: Boolean(data.running), message: data.message || 'Đã gửi lệnh dừng Threads.' });
       } catch (err) {
         mcRenderThreadsScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi dừng: ' + err.message });
+      }
+    }
+
+    function mcRenderFanpageScheduleStatus(fp) {
+      const box = document.getElementById('mc_fanpageStatusBox');
+      const btnRun = document.getElementById('mc_btnFanpageScheduleBatch');
+      const btnStop = document.getElementById('mc_btnStopFanpageSchedule');
+      if (!box) return;
+
+      const running = Boolean(fp && fp.running);
+      if (btnRun) btnRun.disabled = running;
+      if (btnStop) btnStop.style.display = running ? 'inline-flex' : 'none';
+
+      const msg = (fp && fp.message) ? fp.message : 'Sẵn sàng lên lịch Fanpage';
+      const statsText = (fp && fp.totalCount > 0)
+        ? ' [Tiến độ: ' + (fp.processedCount || 0) + '/' + fp.totalCount +
+          ' · Thành công: ' + (fp.succeededCount || 0) +
+          ' · Lỗi: ' + (fp.failedCount || 0) + ']'
+        : '';
+
+      const dot = document.getElementById('mc_fanpageStatusDot');
+      const textEl = document.getElementById('mc_fanpageStatusText');
+      if (running) {
+        box.style.background = '#fffbeb';
+        box.style.borderColor = '#fcd34d';
+        box.style.color = '#92400e';
+        if (dot) dot.className = 'mc-status-dot running';
+      } else if (fp && fp.failedCount > 0 && fp.processedCount > 0) {
+        box.style.background = '#fef2f2';
+        box.style.borderColor = '#fca5a5';
+        box.style.color = '#991b1b';
+        if (dot) dot.className = 'mc-status-dot error';
+      } else if (fp && fp.succeededCount > 0 && fp.finishedAt) {
+        box.style.background = '#ecfdf5';
+        box.style.borderColor = '#6ee7b7';
+        box.style.color = '#065f46';
+        if (dot) dot.className = 'mc-status-dot done';
+      } else {
+        box.style.background = '#f8fafc';
+        box.style.borderColor = '#e2e8f0';
+        box.style.color = '#475569';
+        if (dot) dot.className = 'mc-status-dot';
+      }
+
+      const fullFpText = msg + statsText;
+      box.title = fullFpText;
+      if (textEl) {
+        textEl.textContent = fullFpText;
+        textEl.title = fullFpText;
+      } else {
+        box.textContent = fullFpText;
+      }
+    }
+
+    async function mcStartFanpageScheduleBatch() {
+      if (!confirm('Chạy lên lịch hàng loạt các bài đã có lịch hẹn tương lai (>= 20 phút) lên Fanpage Facebook (caption tự bỏ giá và thay bằng "Order 7-10 ngày")?')) return;
+      mcRenderFanpageScheduleStatus({ running: true, message: 'Đang khởi chạy lên lịch Fanpage...' });
+      try {
+        const res = await fetch('/api/mochi/fanpage-schedule-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không thể chạy lên lịch Fanpage');
+        mcRenderFanpageScheduleStatus(data.fanpageSchedule || { running: true, message: data.message });
+        loadMochiState(false);
+      } catch (err) {
+        mcRenderFanpageScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi: ' + err.message });
+      }
+    }
+
+    async function mcStopFanpageScheduleBatch() {
+      try {
+        const res = await fetch('/api/mochi/fanpage-schedule-stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Không gửi được lệnh dừng Fanpage');
+        mcRenderFanpageScheduleStatus({ running: Boolean(data.running), message: data.message || 'Đã gửi lệnh dừng Fanpage.' });
+      } catch (err) {
+        mcRenderFanpageScheduleStatus({ running: false, failedCount: 1, processedCount: 1, message: 'Lỗi dừng: ' + err.message });
       }
     }
   </script>
