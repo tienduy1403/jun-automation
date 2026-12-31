@@ -132,6 +132,153 @@ function formatScheduleParts(scheduledAt) {
 }
 
 /**
+ * Parse nhan thang trong header lich Shopee (vd "Th12", "Th1", "Tháng 12", "Dec", "January", "12").
+ * Tra ve so nguyen 1..12 hoac null.
+ */
+function parseShopeeMonthText(monthText = '') {
+  const raw = String(monthText || '').trim();
+  if (!raw) return null;
+  const numMatch = raw.match(/(?:th[aá]ng|thg|th)?\s*(\d{1,2})\s*月?/i);
+  if (numMatch) {
+    const m = Number(numMatch[1]);
+    if (m >= 1 && m <= 12) return m;
+  }
+  const enMap = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12
+  };
+  const enMatch = raw.toLowerCase().match(/\b([a-z]{3,9})\b/);
+  if (enMatch && enMap[enMatch[1]]) return enMap[enMatch[1]];
+  return null;
+}
+
+/**
+ * Chon dung ngay DD-MM-YYYY tren eds-react-date-picker cua Shopee Video.
+ * Ho tro chuyen thang/nam (vd Th12 2026 -> Th1 2027), loai tru tuyet doi o .out-of-range va .disabled.
+ */
+async function selectShopeeScheduleDate(page, dateInput, dateStr) {
+  const currentDateVal = (await dateInput.inputValue().catch(() => '')).trim();
+  if (currentDateVal === dateStr) {
+    return { updated: false, actualDate: currentDateVal };
+  }
+
+  const parts = String(dateStr || '').split('-');
+  if (parts.length !== 3) {
+    throw new Error(`DINH_DANG_NGAY_KHONG_HOP_LE: "${dateStr}" (ky vong DD-MM-YYYY).`);
+  }
+  const targetDayNum = Number(parts[0]);
+  const targetMonthNum = Number(parts[1]);
+  const targetYearNum = Number(parts[2]);
+  if (!Number.isInteger(targetDayNum) || !Number.isInteger(targetMonthNum) || !Number.isInteger(targetYearNum)) {
+    throw new Error(`DINH_DANG_NGAY_KHONG_HOP_LE: "${dateStr}".`);
+  }
+
+  await dateInput.scrollIntoViewIfNeeded().catch(() => {});
+  await humanDelay(300);
+  await dateInput.click({ force: true });
+  await humanDelay(450);
+
+  const visiblePanel = page.locator('.eds-react-date-picker__panel:visible').last();
+  const panelOpened = await visiblePanel.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+  if (!panelOpened) {
+    const pickerWrap = dateInput.locator('xpath=ancestor::div[contains(@class,"eds-react-date-picker__input")][1]');
+    await pickerWrap.click({ force: true }).catch(() => {});
+    await visiblePanel.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {
+      throw new Error('KHONG_MO_DUOC_LICH_NGAY: Popover .eds-react-date-picker__panel khong hien thi sau khi click Select Date.');
+    });
+  }
+
+  const readHeader = async () => {
+    return await visiblePanel.evaluate((panel) => {
+      const mEl = panel.querySelector('.eds-react-date-picker__header .month');
+      const yEl = panel.querySelector('.eds-react-date-picker__header .year');
+      return {
+        monthText: mEl ? String(mEl.textContent || '').trim() : '',
+        yearText: yEl ? String(yEl.textContent || '').trim() : ''
+      };
+    });
+  };
+
+  // Chuyen thang/nam (toi da 18 buoc tranh lap vo han, ho tro qua nam moi 12/2026 -> 01/2027)
+  const MAX_MONTH_STEPS = 18;
+  for (let step = 0; step < MAX_MONTH_STEPS; step += 1) {
+    const hdr = await readHeader();
+    const curMonth = parseShopeeMonthText(hdr.monthText);
+    const curYear = Number(String(hdr.yearText || '').replace(/[^\d]/g, ''));
+    if (!curMonth || !Number.isInteger(curYear) || curYear < 2000) {
+      throw new Error(
+        `KHONG_DOC_DUOC_HEADER_LICH: Khong parse duoc thang/nam tren lich Shopee (month="${hdr.monthText}", year="${hdr.yearText}").`
+      );
+    }
+
+    const diff = (targetYearNum - curYear) * 12 + (targetMonthNum - curMonth);
+    if (diff === 0) break;
+
+    const arrowSelector = diff > 0
+      ? '.eds-react-date-picker__header .icon-arrow-right'
+      : '.eds-react-date-picker__header .icon-arrow-left';
+    const arrowBtn = visiblePanel.locator(arrowSelector).first();
+    await arrowBtn.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {
+      throw new Error(`KHONG_TIM_THAY_NUT_CHUYEN_THANG: Khong thay nut "${arrowSelector}" de chuyen lich.`);
+    });
+    await arrowBtn.click({ force: true });
+    await new Promise((r) => setTimeout(r, 280));
+  }
+
+  // Xac minh lai header thang/nam sau khi chuyen
+  const finalHdr = await readHeader();
+  const finalMonth = parseShopeeMonthText(finalHdr.monthText);
+  const finalYear = Number(String(finalHdr.yearText || '').replace(/[^\d]/g, ''));
+  if (finalMonth !== targetMonthNum || finalYear !== targetYearNum) {
+    throw new Error(
+      `KHONG_CHUYEN_DUOC_THANG_LICH: Lich dang o Th${finalMonth || '?'}/${finalYear || '?'}, ky vong Th${targetMonthNum}/${targetYearNum}.`
+    );
+  }
+
+  // Chon dung o ngay thuoc thang hien tai (loai tru tuyet doi .out-of-range va .disabled)
+  const targetDayStr = String(targetDayNum);
+  const validDayCells = visiblePanel.locator(
+    '.eds-react-date-picker__table-row .eds-react-date-picker__table-cell:not(.out-of-range):not(.disabled)'
+  );
+  const cellCount = await validDayCells.count();
+  let dayClicked = false;
+  for (let i = 0; i < cellCount; i += 1) {
+    const cell = validDayCells.nth(i);
+    const txt = String((await cell.textContent().catch(() => '')) || '').trim();
+    if (txt === targetDayStr) {
+      await cell.click().catch(async () => {
+        await cell.click({ force: true });
+      });
+      dayClicked = true;
+      break;
+    }
+  }
+
+  if (!dayClicked) {
+    throw new Error(
+      `KHONG_TIM_THAY_O_NGAY: Khong tim thay o ngay hop le "${targetDayStr}" trong Th${targetMonthNum}/${targetYearNum} (co the bi khoa/out-of-range).`
+    );
+  }
+  await humanDelay(500);
+
+  const actualDate = (await dateInput.inputValue().catch(() => '')).trim();
+  if (actualDate !== dateStr) {
+    throw new Error(`CHUA_CAP_NHAT_NGAY_HEN: Ky vong "${dateStr}" nhung Select Date dang la "${actualDate}".`);
+  }
+  return { updated: true, actualDate };
+}
+
+/**
  * Process a single Shopee video upload & schedule job using real selectors.
  */
 async function processSingleVideo(context, job, campaignConfig, options = {}) {
@@ -388,39 +535,7 @@ async function processSingleVideo(context, job, campaignConfig, options = {}) {
     await dateInput.waitFor({ state: 'visible', timeout: 10000 });
     await timeInput.waitFor({ state: 'visible', timeout: 10000 });
 
-    const currentDateVal = (await dateInput.inputValue().catch(() => '')).trim();
-    if (currentDateVal !== dateStr) {
-      const targetDay = String(Number(dateStr.split('-')[0]));
-      await dateInput.scrollIntoViewIfNeeded().catch(() => {});
-      await humanDelay(300);
-      await dateInput.click({ force: true });
-      await humanDelay(500);
-
-      const dateBox = await dateInput.boundingBox();
-      const dayMatches = page.getByText(targetDay, { exact: true });
-      const matchCount = await dayMatches.count();
-      let dayClicked = false;
-      for (let i = 0; i < matchCount; i += 1) {
-        const cand = dayMatches.nth(i);
-        const box = await cand.boundingBox().catch(() => null);
-        if (!box || !dateBox) continue;
-        if (box.y > dateBox.y + dateBox.height - 5 && box.x >= dateBox.x - 60 && box.x <= dateBox.x + 260) {
-          await cand.click({ force: true });
-          dayClicked = true;
-          break;
-        }
-      }
-
-      if (!dayClicked) {
-        throw new Error(`KHONG_TIM_THAY_O_NGAY: Khong tim thay o ngay "${targetDay}" trong popover lich.`);
-      }
-      await humanDelay(500);
-
-      const actualDate = (await dateInput.inputValue().catch(() => '')).trim();
-      if (actualDate !== dateStr) {
-        throw new Error(`CHUA_CAP_NHAT_NGAY_HEN: Ky vong "${dateStr}" nhung Select Date dang la "${actualDate}".`);
-      }
-    }
+    await selectShopeeScheduleDate(page, dateInput, dateStr);
 
     // Select Time (readonly input -> click de mo eds-react-time-picker, chon boi so 5 va bam Xac nhan)
     const [targetHour, targetMinute] = timeStr.split(':');
@@ -923,6 +1038,8 @@ async function runShopeeQueue(options = {}) {
 }
 
 module.exports = {
+  parseShopeeMonthText,
+  selectShopeeScheduleDate,
   ARCHIVE_DIR,
   LOGS_DIR,
   CIRCUIT_BREAKER_THRESHOLD,

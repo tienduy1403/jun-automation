@@ -501,8 +501,9 @@
     .mc-sticky-actions {
       display: flex;
       align-items: center;
-      gap: 6px;
-      flex-wrap: nowrap;
+      row-gap: 4px;
+      column-gap: 6px;
+      flex-wrap: wrap;
       min-width: 0;
     }
     .mc-btn-scan-sticky,
@@ -602,6 +603,12 @@
       border-color: #e2e8f0;
       opacity: 0.85;
     }
+    .mc-sticky-queue-badge.is-complete {
+      background: #dcfce7;
+      color: #166534;
+      border-color: #86efac;
+      opacity: 1;
+    }
     .mc-status-dot {
       width: 8px;
       height: 8px;
@@ -624,7 +631,7 @@
       70% { box-shadow: 0 0 0 7px rgba(249, 115, 22, 0); }
       100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0); }
     }
-    @media (max-width: 1080px) {
+    @media (max-width: 1200px) {
       #tab-mochi {
         padding-bottom: calc(164px + env(safe-area-inset-bottom)) !important;
       }
@@ -650,6 +657,35 @@
         grid-template-columns: 1fr;
         gap: 8px;
       }
+    }
+    .mc-accordion-card > .mc-accordion-header {
+      cursor: pointer;
+      user-select: none;
+      transition: opacity 0.15s ease;
+    }
+    .mc-accordion-card > .mc-accordion-header:hover h2,
+    .mc-accordion-card > h2.mc-accordion-header:hover {
+      color: #2563eb;
+    }
+    .mc-accordion-card .mc-acc-arrow {
+      display: inline-block;
+      width: 16px;
+      margin-right: 4px;
+      font-size: 13px;
+      color: var(--muted, #64748b);
+      transition: transform 0.18s ease;
+      transform: rotate(0deg);
+    }
+    .mc-accordion-card.is-collapsed .mc-acc-arrow {
+      transform: rotate(-90deg);
+    }
+    .mc-accordion-card.is-collapsed > :not(.mc-accordion-header) {
+      display: none !important;
+    }
+    .mc-accordion-card.is-collapsed > .mc-accordion-header {
+      margin-bottom: 0 !important;
+      padding-bottom: 0 !important;
+      border-bottom: none !important;
     }
   </style>
 </head>
@@ -4031,6 +4067,14 @@
       <hr style="margin:14px 0; border:none; border-top:1px solid #e5e7eb;" />
       <h3>Điền hàng loạt Tiêu đề &amp; Mô tả (hỗ trợ Spintax)</h3>
       <div class="field">
+        <label>Từ khóa / Tên sản phẩm áp hàng loạt (bỏ trống để xóa trắng từ khóa trên các video chưa đăng)</label>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input type="text" id="ck_bulkProductKeyword" placeholder="Ví dụ: Túi tote chần bông..." style="flex:1; min-width:200px;" />
+          <button type="button" class="outline" id="ck_btnApplyBulkKeyword" onclick="ckApplyBulkKeywordToAll()" style="white-space:nowrap;">Áp cho tất cả video</button>
+        </div>
+        <div id="ck_bulkKeywordMsg" style="margin-top:4px; font-size:12px; color:#047857;"></div>
+      </div>
+      <div class="field">
         <label>Tiêu đề mẫu (hỗ trợ nhiều biến thể {a|b}, {stt}, {name} — mỗi tiêu đề xuất ra sẽ tự giới hạn ≤ 120 ký tự chuẩn Chiaki)</label>
         <input type="text" id="ck_bulkTitle" maxlength="2000" placeholder="{Review|Trên tay} sản phẩm {name} #{stt}" />
       </div>
@@ -4087,8 +4131,8 @@
 
   <div id="tab-mochi" class="container" style="display:none;">
     <!-- 1. Cấu hình & Tài khoản Mochi-Auto -->
-    <section class="card">
-      <h2>1. Cấu hình &amp; Tài khoản — Mochi-Auto</h2>
+    <section class="card mc-accordion-card is-collapsed">
+      <h2 class="mc-accordion-header" onclick="mcToggleAccordionSection(this, event)"><span class="mc-acc-arrow" aria-hidden="true">▾</span>1. Cấu hình &amp; Tài khoản — Mochi-Auto</h2>
       <div class="grid-2">
         <div>
           <label for="mc_fbGroupUrl">Link Group Facebook Mochi</label>
@@ -4187,10 +4231,10 @@
     </section>
 
     <!-- 2. Hàng chờ đăng bài (Vùng trên — Card chi tiết highlight + Lên lịch sẵn) -->
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
+    <section class="card mc-accordion-card is-collapsed">
+      <div class="mc-accordion-header" onclick="mcToggleAccordionSection(this, event)" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <h2 style="margin:0;border:none;padding:0;">2. Hàng chờ đăng bài</h2>
+          <h2 style="margin:0;border:none;padding:0;"><span class="mc-acc-arrow" aria-hidden="true">▾</span>2. Hàng chờ đăng bài</h2>
           <span id="mc_queueCountBadge" style="display:inline-block;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;">0 bài đang chờ</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -4323,10 +4367,10 @@
     </section>
 
     <!-- 3. Danh sách bài AI quét được (chỉ hiển thị DRAFT / FAILED chưa đưa lên hàng chờ hay lên lịch) -->
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
+    <section class="card mc-accordion-card is-collapsed">
+      <div class="mc-accordion-header" onclick="mcToggleAccordionSection(this, event)" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 style="margin:0;border:none;padding:0;">3. Danh sách bài AI quét được</h2>
+          <h2 style="margin:0;border:none;padding:0;"><span class="mc-acc-arrow" aria-hidden="true">▾</span>3. Danh sách bài AI quét được</h2>
           <span id="mc_draftsCountBadge" style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;">0 bài</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -4357,13 +4401,19 @@
     </section>
 
     <!-- 4. Danh sách bài đã lên lịch (chờ tới giờ đăng trên FB, phân trang độc lập 10 bài/trang) -->
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
+    <section class="card mc-accordion-card is-collapsed">
+      <div class="mc-accordion-header" onclick="mcToggleAccordionSection(this, event)" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 style="margin:0;border:none;padding:0;">4. Danh sách bài đã lên lịch</h2>
+          <h2 style="margin:0;border:none;padding:0;"><span class="mc-acc-arrow" aria-hidden="true">▾</span>4. Danh sách bài đã lên lịch</h2>
           <span id="mc_scheduledCountBadge" style="display:inline-block;background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;">0 bài</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="position:relative;display:inline-flex;align-items:center;">
+            <span aria-hidden="true" style="position:absolute;left:9px;font-size:13px;color:var(--muted);pointer-events:none;line-height:1;">🔍</span>
+            <input type="text" id="mc_scheduledSearchInput" placeholder="Tìm mã bài, tiêu đề, nội dung..." oninput="mcOnScheduledSearchInput(this.value)" style="width:230px;max-width:100%;padding:5px 26px 5px 28px;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);outline:none;">
+            <button type="button" id="mc_scheduledSearchClear" title="Xóa tìm kiếm" onclick="mcClearScheduledSearch()" style="display:none;position:absolute;right:5px;border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:3px 5px;border-radius:4px;">✕</button>
+          </div>
+          <button type="button" id="mc_scheduledThreadsFilterBtn" class="outline" style="padding:5px 10px;font-size:12px;white-space:nowrap;" title="Chỉ hiển thị bài chưa lên lịch Threads hoặc đang bị lỗi Threads" onclick="mcToggleScheduledThreadsFilter()">🧵 Chưa lên / Lỗi Threads</button>
           <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="loadMochiState(true)">↻ Làm mới</button>
         </div>
       </div>
@@ -4389,13 +4439,18 @@
     </section>
 
     <!-- 5. Danh sách bài đã đăng (gồm DONE và bài lịch FB đã qua giờ hẹn, phân trang độc lập 10 bài/trang) -->
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
+    <section class="card mc-accordion-card is-collapsed">
+      <div class="mc-accordion-header" onclick="mcToggleAccordionSection(this, event)" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h2 style="margin:0;border:none;padding:0;">5. Danh sách bài đã đăng</h2>
+          <h2 style="margin:0;border:none;padding:0;"><span class="mc-acc-arrow" aria-hidden="true">▾</span>5. Danh sách bài đã đăng</h2>
           <span id="mc_publishedCountBadge" style="display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;">0 bài</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="position:relative;display:inline-flex;align-items:center;">
+            <span aria-hidden="true" style="position:absolute;left:9px;font-size:13px;color:var(--muted);pointer-events:none;line-height:1;">🔍</span>
+            <input type="text" id="mc_publishedSearchInput" placeholder="Tìm mã bài, tiêu đề, nội dung..." oninput="mcOnPublishedSearchInput(this.value)" style="width:240px;max-width:100%;padding:5px 26px 5px 28px;font-size:12.5px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);outline:none;">
+            <button type="button" id="mc_publishedSearchClear" title="Xóa tìm kiếm" onclick="mcClearPublishedSearch()" style="display:none;position:absolute;right:5px;border:none;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:3px 5px;border-radius:4px;">✕</button>
+          </div>
           <button type="button" class="outline" style="padding:5px 10px;font-size:12px;" onclick="loadMochiState(true)">↻ Làm mới</button>
         </div>
       </div>
@@ -4448,6 +4503,7 @@
           <div class="mc-sticky-actions">
             <button type="button" id="mc_btnThreadsScheduleBatch" class="mc-btn-threads-sticky" onclick="mcStartThreadsScheduleBatch()">🧵 Chạy lên lịch Threads</button>
             <button type="button" id="mc_btnStopThreadsSchedule" class="danger" onclick="mcStopThreadsScheduleBatch()" style="display:none;padding:6px 10px;font-size:12px;border-radius:7px;white-space:nowrap;flex-shrink:0;">⏹ Dừng</button>
+            <span id="mochiThreadsScheduledBadge" class="mc-sticky-queue-badge is-empty" title="Số bài đã lên lịch Threads / Tổng số bài đã lên lịch Facebook">0/0 bài</span>
           </div>
           <div id="mc_threadsStatusBox" class="mc-sticky-status-pill" title="Sẵn sàng lên lịch Threads">
             <span id="mc_threadsStatusDot" class="mc-status-dot"></span>
@@ -4510,6 +4566,10 @@
         if (!chiakiFormInitialized) {
           document.getElementById('ck_videoDir').value = cfg.videoDir || '';
           document.getElementById('ck_productKeyword').value = cfg.productKeyword || '';
+      const bulkKwEl = document.getElementById('ck_bulkProductKeyword');
+      if (bulkKwEl && document.activeElement !== bulkKwEl) {
+        bulkKwEl.value = cfg.productKeyword || '';
+      }
           document.getElementById('ck_intervalMinutes').value = cfg.intervalMinutes || 15;
           document.getElementById('ck_autoMinimizeWindow').checked = cfg.autoMinimizeWindow !== false;
           document.getElementById('ck_bulkTitle').value = cfg.defaultTitle || '';
@@ -4623,6 +4683,68 @@
       const res = await fetch('/api/chiaki/reschedule', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ intervalMinutes }) }).then(r => r.json());
       chiakiQueueCache = res.queue || [];
       renderChiakiQueue(chiakiQueueCache);
+    }
+
+    async function ckApplyBulkKeywordToAll() {
+      const bulkKwEl = document.getElementById('ck_bulkProductKeyword');
+      const cfgKwEl = document.getElementById('ck_productKeyword');
+      const msgEl = document.getElementById('ck_bulkKeywordMsg');
+      const kw = bulkKwEl ? bulkKwEl.value.trim() : '';
+
+      if (cfgKwEl) cfgKwEl.value = kw;
+
+      let affectedCount = 0;
+      const updated = (Array.isArray(chiakiQueueCache) ? chiakiQueueCache : []).map((item) => {
+        const st = String((item && item.status) || '').toUpperCase();
+        if (st === 'DONE' || st === 'SUCCESS') return item;
+        affectedCount += 1;
+        return {
+          ...item,
+          productKeyword: kw
+        };
+      });
+
+      try {
+        // Luu dong bo productKeyword vao config Chiaki Video de F5 khong bi mat
+        const cfgPayload = {
+          videoDir: (document.getElementById('ck_videoDir') || {}).value ? document.getElementById('ck_videoDir').value.trim() : '',
+          productKeyword: kw,
+          intervalMinutes: Number((document.getElementById('ck_intervalMinutes') || {}).value || 15),
+          autoMinimizeWindow: Boolean((document.getElementById('ck_autoMinimizeWindow') || {}).checked),
+          defaultTitle: (document.getElementById('ck_bulkTitle') || {}).value || '',
+          defaultDescription: (document.getElementById('ck_bulkDesc') || {}).value || ''
+        };
+        await fetch('/api/chiaki/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfgPayload)
+        });
+
+        const resp = await fetch('/api/chiaki/update-queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: updated })
+        });
+        const res = await resp.json().catch(() => ({}));
+        if (!resp.ok || res.error) {
+          throw new Error(res.error || resp.statusText || 'Lỗi cập nhật hàng đợi');
+        }
+        chiakiQueueDirty = false;
+        chiakiQueueCache = res.queue || updated;
+        renderChiakiQueue(chiakiQueueCache);
+
+        if (msgEl) {
+          msgEl.style.color = '#047857';
+          msgEl.textContent = kw
+            ? '✓ Đã áp từ khóa "' + kw + '" cho ' + affectedCount + ' video chưa đăng.'
+            : '✓ Đã xóa trắng từ khóa cho ' + affectedCount + ' video chưa đăng.';
+        }
+      } catch (err) {
+        if (msgEl) {
+          msgEl.style.color = '#b91c1c';
+          msgEl.textContent = 'Lỗi áp từ khóa: ' + (err && err.message ? err.message : err);
+        }
+      }
     }
 
     async function ckApplyBulkToPending() {
@@ -4860,8 +4982,19 @@
       return prefix + String(maxSeq + 1).padStart(2, '0');
     }
 
+    function mcRoundNicePriceK(rawPriceK) {
+      const n = Math.round(Number(rawPriceK));
+      if (!Number.isFinite(n) || n <= 0) return Number.isFinite(n) ? n : 0;
+      if (n < 10) return n >= 8 ? 9 : 5;
+      const tens = Math.floor(n / 10) * 10;
+      const unit = n % 10;
+      if (unit <= 2) return tens - 1;
+      if (unit <= 7) return tens + 5;
+      return tens + 9;
+    }
+
     function mcFormatHashPrice(costVnd) {
-      return '#' + Math.round((Number(costVnd) || 0) / 1000) + 'k';
+      return '#' + mcRoundNicePriceK(Math.round((Number(costVnd) || 0) / 1000)) + 'k';
     }
 
     function mcFormatSizeLine(sizeText) {
@@ -5676,6 +5809,16 @@
       return { thumbHtml, contentHtml: titleLine + '<div style="font-size:12px;line-height:1.4;">' + captionShort + '</div>' + metaLine + errHtml };
     }
 
+    function mcToggleAccordionSection(headerEl, event) {
+      if (event && event.target && event.target.closest('input, button, select, textarea, a, label')) {
+        return;
+      }
+      const card = headerEl && headerEl.closest('.mc-accordion-card');
+      if (card) {
+        card.classList.toggle('is-collapsed');
+      }
+    }
+
     const MC_HISTORY_PAGE_SIZE = 10;
     let mcScheduledPage = 1;
     let mcPublishedPage = 1;
@@ -5684,6 +5827,40 @@
       mcScheduledPage = Math.max(1, Math.floor(Number(pageNum) || 1));
       const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
       mcRenderScheduledTable(posts);
+    }
+
+    let mcPublishedSearchQuery = '';
+
+    function mcNormalizeSearchText(str) {
+      return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .toLowerCase();
+    }
+
+    function mcOnPublishedSearchInput(val) {
+      mcPublishedSearchQuery = String(val || '');
+      mcPublishedPage = 1;
+      const clearBtn = document.getElementById('mc_publishedSearchClear');
+      if (clearBtn) clearBtn.style.display = mcPublishedSearchQuery.trim() ? 'inline-flex' : 'none';
+      const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
+      mcRenderPublishedTable(posts);
+    }
+
+    function mcClearPublishedSearch() {
+      mcPublishedSearchQuery = '';
+      mcPublishedPage = 1;
+      const inp = document.getElementById('mc_publishedSearchInput');
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+      const clearBtn = document.getElementById('mc_publishedSearchClear');
+      if (clearBtn) clearBtn.style.display = 'none';
+      const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
+      mcRenderPublishedTable(posts);
     }
 
     function mcSetPublishedPage(pageNum) {
@@ -5711,6 +5888,82 @@
         '</div>';
     }
 
+    let mcScheduledSearchQuery = '';
+    let mcScheduledOnlyPendingThreads = false;
+
+    function mcSyncScheduledFilterControls() {
+      const clearBtn = document.getElementById('mc_scheduledSearchClear');
+      if (clearBtn) clearBtn.style.display = String(mcScheduledSearchQuery || '').trim() ? 'inline-flex' : 'none';
+      const filterBtn = document.getElementById('mc_scheduledThreadsFilterBtn');
+      if (filterBtn) {
+        if (mcScheduledOnlyPendingThreads) {
+          filterBtn.style.background = '#fef3c7';
+          filterBtn.style.color = '#92400e';
+          filterBtn.style.borderColor = '#f59e0b';
+          filterBtn.style.fontWeight = '700';
+        } else {
+          filterBtn.style.background = '';
+          filterBtn.style.color = '';
+          filterBtn.style.borderColor = '';
+          filterBtn.style.fontWeight = '';
+        }
+      }
+    }
+
+    function mcOnScheduledSearchInput(val) {
+      mcScheduledSearchQuery = String(val || '');
+      mcScheduledPage = 1;
+      mcSyncScheduledFilterControls();
+      const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
+      mcRenderScheduledTable(posts);
+    }
+
+    function mcClearScheduledSearch() {
+      mcScheduledSearchQuery = '';
+      mcScheduledPage = 1;
+      const inp = document.getElementById('mc_scheduledSearchInput');
+      if (inp) {
+        inp.value = '';
+        inp.focus();
+      }
+      mcSyncScheduledFilterControls();
+      const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
+      mcRenderScheduledTable(posts);
+    }
+
+    function mcToggleScheduledThreadsFilter() {
+      mcScheduledOnlyPendingThreads = !mcScheduledOnlyPendingThreads;
+      mcScheduledPage = 1;
+      mcSyncScheduledFilterControls();
+      const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
+      mcRenderScheduledTable(posts);
+    }
+
+    function mcResetScheduledFilters() {
+      mcScheduledSearchQuery = '';
+      mcScheduledOnlyPendingThreads = false;
+      mcScheduledPage = 1;
+      const inp = document.getElementById('mc_scheduledSearchInput');
+      if (inp) inp.value = '';
+      mcSyncScheduledFilterControls();
+      const posts = (mcStateCache && Array.isArray(mcStateCache.posts)) ? mcStateCache.posts : [];
+      mcRenderScheduledTable(posts);
+    }
+
+    function mcBuildThreadsStatusBadgeHtml(p, isPublishedSection) {
+      const tState = (p && p.threads && typeof p.threads === 'object') ? p.threads : { status: 'IDLE', errorMessage: '' };
+      const tSt = String(tState.status || 'IDLE').toUpperCase();
+      if (tSt === 'SCHEDULED' || tSt === 'DONE') {
+        const label = (tSt === 'DONE' || isPublishedSection) ? 'Đã đăng' : 'Đã lên lịch';
+        return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:10.5px;">🧵 Threads: ' + label + '</span></div>';
+      }
+      if (tSt === 'FAILED') {
+        const tErr = String(tState.errorMessage || 'Lỗi lên lịch Threads');
+        return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;" title="' + escapeHtml(tErr) + '">🧵 Threads: Lỗi</span><div style="font-size:10.5px;color:#b91c1c;margin-top:2px;max-width:165px;word-break:break-word;" title="' + escapeHtml(tErr) + '">' + escapeHtml(tErr.slice(0, 70)) + (tErr.length > 70 ? '…' : '') + '</div></div>';
+      }
+      return '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:10.5px;">🧵 Threads: Chưa lên lịch</span></div>';
+    }
+
     function mcRenderScheduledTable(posts) {
       const tbody = document.getElementById('mc_scheduledBody');
       const badge = document.getElementById('mc_scheduledCountBadge');
@@ -5723,7 +5976,16 @@
         return !(Number.isFinite(schedMs) && schedMs <= nowMs);
       });
 
-      if (badge) badge.textContent = scheduledList.length + ' bài';
+      const threadsScheduledCount = scheduledList.filter((p) => {
+        const tSt = p && p.threads && typeof p.threads === 'object' ? String(p.threads.status || '').toUpperCase() : '';
+        return tSt === 'SCHEDULED' || tSt === 'DONE';
+      }).length;
+      const stickyThreadsBadge = document.getElementById('mochiThreadsScheduledBadge');
+      if (stickyThreadsBadge) {
+        stickyThreadsBadge.textContent = threadsScheduledCount + '/' + scheduledList.length + ' bài';
+        stickyThreadsBadge.classList.toggle('is-empty', scheduledList.length === 0);
+        stickyThreadsBadge.classList.toggle('is-complete', scheduledList.length > 0 && threadsScheduledCount === scheduledList.length);
+      }
 
       const getSortMs = (p) => {
         const ref = p.scheduledAt || p.createdAt;
@@ -5736,7 +5998,41 @@
         return String(a.postCode || '').localeCompare(String(b.postCode || ''));
       });
 
-      const total = scheduledList.length;
+      mcSyncScheduledFilterControls();
+      const rawQuery = String(mcScheduledSearchQuery || '').trim();
+      const hasAnyFilter = Boolean(rawQuery || mcScheduledOnlyPendingThreads);
+
+      let filteredList = scheduledList;
+      if (mcScheduledOnlyPendingThreads) {
+        filteredList = filteredList.filter((p) => {
+          const tSt = p && p.threads && typeof p.threads === 'object' ? String(p.threads.status || '').toUpperCase() : '';
+          return tSt !== 'SCHEDULED' && tSt !== 'DONE';
+        });
+      }
+      if (rawQuery) {
+        const normQuery = mcNormalizeSearchText(rawQuery);
+        filteredList = filteredList.filter((p) => {
+          const haystack = [
+            p.postCode,
+            p.title,
+            p.finalCaption,
+            p.scheduledAt,
+            p.scheduledAt ? mcFormatDateTimeVN(p.scheduledAt) : '',
+            p.sourceUrl,
+            p.productUrl,
+            p.link
+          ].filter(Boolean).join(' ');
+          return mcNormalizeSearchText(haystack).includes(normQuery);
+        });
+      }
+
+      if (badge) {
+        badge.textContent = hasAnyFilter
+          ? (filteredList.length + ' / ' + scheduledList.length + ' bài')
+          : (scheduledList.length + ' bài');
+      }
+
+      const total = filteredList.length;
       const totalPages = Math.max(1, Math.ceil(total / MC_HISTORY_PAGE_SIZE));
       if (mcScheduledPage > totalPages) mcScheduledPage = totalPages;
       if (mcScheduledPage < 1) mcScheduledPage = 1;
@@ -5744,12 +6040,14 @@
       mcRenderPaginationBar('mc_scheduledPagination', mcScheduledPage, totalPages, total, 'mcSetScheduledPage');
 
       if (!total) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Chưa có bài nào đang chờ đăng theo lịch.</td></tr>';
+        tbody.innerHTML = hasAnyFilter
+          ? '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Không tìm thấy bài đã lên lịch nào khớp với bộ lọc. <button type="button" class="outline" style="margin-left:8px;padding:3px 9px;font-size:12px;" onclick="mcResetScheduledFilters()">✕ Xóa bộ lọc</button></td></tr>'
+          : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Chưa có bài nào đang chờ đăng theo lịch.</td></tr>';
         return;
       }
 
       const startIdx = (mcScheduledPage - 1) * MC_HISTORY_PAGE_SIZE;
-      const pageItems = scheduledList.slice(startIdx, startIdx + MC_HISTORY_PAGE_SIZE);
+      const pageItems = filteredList.slice(startIdx, startIdx + MC_HISTORY_PAGE_SIZE);
 
       tbody.innerHTML = pageItems.map((p) => {
         const { thumbHtml, contentHtml } = mcBuildPostRowMetaHtml(p);
@@ -5757,15 +6055,7 @@
           ? '<div style="font-weight:700;color:#4338ca;font-size:12.5px;">' + escapeHtml(mcFormatDateTimeVN(p.scheduledAt)) + '</div>' +
             '<div style="font-size:11px;color:#5b21b6;margin-top:2px;">Đã đặt trên FB</div>'
           : '<span style="font-size:12px;color:var(--muted);">—</span>';
-        const tState = (p.threads && typeof p.threads === 'object') ? p.threads : { status: 'IDLE', errorMessage: '' };
-        const tSt = String(tState.status || 'IDLE').toUpperCase();
-        let threadsBadgeHtml = '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:10.5px;">🧵 Threads: Chưa lên lịch</span></div>';
-        if (tSt === 'SCHEDULED' || tSt === 'DONE') {
-          threadsBadgeHtml = '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#dcfce7;color:#166534;border:1px solid #86efac;font-size:10.5px;">🧵 Threads: ' + (tSt === 'DONE' ? 'Đã đăng' : 'Đã lên lịch') + '</span></div>';
-        } else if (tSt === 'FAILED') {
-          const tErr = String(tState.errorMessage || 'Lỗi lên lịch Threads');
-          threadsBadgeHtml = '<div style="margin-top:5px;"><span class="mochi-status-pill" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;font-size:10.5px;" title="' + escapeHtml(tErr) + '">🧵 Threads: Lỗi</span><div style="font-size:10.5px;color:#b91c1c;margin-top:2px;max-width:165px;word-break:break-word;">' + escapeHtml(tErr.slice(0, 70)) + (tErr.length > 70 ? '…' : '') + '</div></div>';
-        }
+        const threadsBadgeHtml = mcBuildThreadsStatusBadgeHtml(p, false);
         const statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ede9fe;color:#5b21b6;border:1px solid #c4b5fd;">ĐÃ LÊN LỊCH FB</span>' + threadsBadgeHtml;
 
         return '<tr>' +
@@ -5797,8 +6087,6 @@
         return false;
       });
 
-      if (badge) badge.textContent = publishedList.length + ' bài';
-
       const getSortMs = (p) => {
         const ref = p.status === 'DONE'
           ? (p.postedAt || p.scheduledAt || p.createdAt)
@@ -5812,7 +6100,37 @@
         return String(a.postCode || '').localeCompare(String(b.postCode || ''));
       });
 
-      const total = publishedList.length;
+      const rawQuery = String(mcPublishedSearchQuery || '').trim();
+      const clearBtn = document.getElementById('mc_publishedSearchClear');
+      if (clearBtn) clearBtn.style.display = rawQuery ? 'inline-flex' : 'none';
+
+      let filteredList = publishedList;
+      if (rawQuery) {
+        const normQuery = mcNormalizeSearchText(rawQuery);
+        filteredList = publishedList.filter((p) => {
+          const haystack = [
+            p.postCode,
+            p.title,
+            p.finalCaption,
+            p.scheduledAt,
+            p.postedAt,
+            p.scheduledAt ? mcFormatDateTimeVN(p.scheduledAt) : '',
+            p.postedAt ? mcFormatDateTimeVN(p.postedAt) : '',
+            p.sourceUrl,
+            p.productUrl,
+            p.link
+          ].filter(Boolean).join(' ');
+          return mcNormalizeSearchText(haystack).includes(normQuery);
+        });
+      }
+
+      if (badge) {
+        badge.textContent = rawQuery
+          ? (filteredList.length + ' / ' + publishedList.length + ' bài')
+          : (publishedList.length + ' bài');
+      }
+
+      const total = filteredList.length;
       const totalPages = Math.max(1, Math.ceil(total / MC_HISTORY_PAGE_SIZE));
       if (mcPublishedPage > totalPages) mcPublishedPage = totalPages;
       if (mcPublishedPage < 1) mcPublishedPage = 1;
@@ -5820,12 +6138,14 @@
       mcRenderPaginationBar('mc_publishedPagination', mcPublishedPage, totalPages, total, 'mcSetPublishedPage');
 
       if (!total) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Chưa có bài nào đã đăng.</td></tr>';
+        tbody.innerHTML = rawQuery
+          ? '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Không tìm thấy bài đăng nào khớp với từ khóa. <button type="button" class="outline" style="margin-left:8px;padding:3px 9px;font-size:12px;" onclick="mcClearPublishedSearch()">✕ Xóa bộ lọc</button></td></tr>'
+          : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Chưa có bài nào đã đăng.</td></tr>';
         return;
       }
 
       const startIdx = (mcPublishedPage - 1) * MC_HISTORY_PAGE_SIZE;
-      const pageItems = publishedList.slice(startIdx, startIdx + MC_HISTORY_PAGE_SIZE);
+      const pageItems = filteredList.slice(startIdx, startIdx + MC_HISTORY_PAGE_SIZE);
 
       tbody.innerHTML = pageItems.map((p) => {
         const { thumbHtml, contentHtml } = mcBuildPostRowMetaHtml(p);
@@ -5844,6 +6164,7 @@
             '<div style="font-size:11px;color:#059669;margin-top:2px;">Đã qua giờ hẹn (lịch FB)</div>';
           statusBadgeHtml = '<span class="mochi-status-pill" style="background:#ecfdf5;color:#047857;border:1px solid #6ee7b7;">ĐÃ ĐẾN GIỜ ĐĂNG</span>';
         }
+        statusBadgeHtml += mcBuildThreadsStatusBadgeHtml(p, true);
 
         return '<tr>' +
           '<td>' + thumbHtml + '</td>' +

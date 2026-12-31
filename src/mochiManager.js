@@ -504,6 +504,19 @@ function resolveMochiCostOptions(options = {}) {
   return { exchangeRateCny, fixedMarkupVnd };
 }
 
+function roundNicePriceK(rawPriceK) {
+  const n = Math.round(Number(rawPriceK));
+  if (!Number.isFinite(n) || n <= 0) return Number.isFinite(n) ? n : 0;
+  if (n < 10) {
+    return n >= 8 ? 9 : 5;
+  }
+  const tens = Math.floor(n / 10) * 10;
+  const unit = n % 10;
+  if (unit <= 2) return tens - 1;
+  if (unit <= 7) return tens + 5;
+  return tens + 9;
+}
+
 function calculateMochiCost(price1688Ndt, quantity = 1, options = {}) {
   const parsedNdt = Number(price1688Ndt);
   const safeNdt = Number.isFinite(parsedNdt) && parsedNdt >= 0 ? parsedNdt : 0;
@@ -576,7 +589,7 @@ function calculateMochiSplitPricing(rawItems = [], options = {}) {
     const shipNdt = hasOwnShip ? Number(Number(raw.shipNdt).toFixed(2)) : defaultShipNdt;
     const totalNdt = Number((baseNdt + shipNdt).toFixed(2));
     const singleCost = calculateMochiCost(totalNdt, 1, { exchangeRateCny, fixedMarkupVnd });
-    const priceK = Math.round(singleCost.costVnd / 1000);
+    const priceK = roundNicePriceK(Math.round(singleCost.costVnd / 1000));
     computed.push({
       label,
       category: String(raw.category || '').trim(),
@@ -595,7 +608,7 @@ function calculateMochiSplitPricing(rawItems = [], options = {}) {
 
   const discountK = Math.round(discountVnd / 1000);
   const sumPriceK = computed.reduce((sum, it) => sum + it.priceK, 0);
-  const fullsetPriceK = Math.max(0, sumPriceK - discountK);
+  const fullsetPriceK = roundNicePriceK(Math.max(0, sumPriceK - discountK));
   const fullsetCostVnd = fullsetPriceK * 1000;
   const rawFullsetCostVnd = Math.max(
     0,
@@ -723,7 +736,7 @@ async function generateNextMochiPostCode(date = new Date()) {
 }
 
 function formatMochiHashPrice(costVnd) {
-  const roundedK = Math.round((Number(costVnd) || 0) / 1000);
+  const roundedK = roundNicePriceK(Math.round((Number(costVnd) || 0) / 1000));
   return `#${roundedK}k`;
 }
 
@@ -2301,6 +2314,7 @@ module.exports = {
   DEFAULT_EXCHANGE_RATE_CNY,
   DEFAULT_FIXED_MARKUP_VND,
   resolveMochiCostOptions,
+  roundNicePriceK,
   calculateMochiCost,
   calculateMochiSplitPricing,
   formatMochiSplitPriceNote,

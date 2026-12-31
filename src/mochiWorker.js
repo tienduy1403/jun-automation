@@ -1,6 +1,7 @@
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 const { DEFAULT_GEMINI_MODELS_FALLBACK } = require('./threadsCommentWorker');
 const { minimizeBrowserWindow } = require('./browserWindowHelper');
@@ -248,11 +249,232 @@ function getMochiWorkerStatus() {
   };
 }
 
+const MOCHI_1688_STATE_BACKUP_PATH = path.join(path.dirname(MOCHI_PROFILE_1688_DIR), '1688-state.backup.json');
+const MOCHI_1688_CACHE_THRESHOLD_MB = 300;
+const MOCHI_PROFILE_FLUSH_MS = 1500;
+const ORPHAN_PROFILE_LOCK_FILES = ['lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'];
+
+/**
+ * Kiem tra tren Windows (hoac POSIX) xem co tien trinh Chrome nao dang mo dung userDataDir hay khong.
+ * KHONG bao gio kill tien trinh cua nguoi dung.
+ */
+function isChromeProfileLockedByProcess(profileDir) {
+  const resolved = path.resolve(String(profileDir || ''));
+  if (!resolved) return false;
+  try {
+    if (process.platform === 'win32') {
+      const normNeedle = resolved.replace(/\//g, '\\').toLowerCase();
+      const psCmd =
+        `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='chromium.exe'" | Select-Object -ExpandProperty CommandLine`;
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psCmd], {
+        encoding: 'utf8',
+        timeout: 8000,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      const lines = String(out || '').split(/\r?\n/);
+      for (const line of lines) {
+        const lower = line.replace(/\//g, '\\').toLowerCase();
+        if (lower.includes(normNeedle)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    const out = execFileSync('ps', ['-eo', 'args'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore']
+    });
+    return String(out || '').toLowerCase().includes(resolved.toLowerCase());
+  } catch (err) {
+    console.warn('[mochi:profile] Khong kiem tra duoc tien trinh Chrome:', err && err.message ? err.message : err);
+    return false;
+  }
+}
+
+/**
+ * Chi xoa cac file khoa mo coi o thu muc goc profile (lockfile, Singleton*) khi CHAC CHAN
+ * khong co tien trinh Chrome nao dang giu profile. Tuyet doi khong dong vao Cookies / Local Storage.
+ */
+function cleanupOrphanProfileLocks(profileDir, options = {}) {
+  const resolved = path.resolve(String(profileDir || ''));
+  if (!resolved || !fsSync.existsSync(resolved)) {
+    return { cleaned: [], skippedBecauseLocked: false };
+  }
+  const assumeUnlocked = Boolean(options.assumeUnlocked);
+  if (!assumeUnlocked && isChromeProfileLockedByProcess(resolved)) {
+    return { cleaned: [], skippedBecauseLocked: true };
+  }
+  const cleaned = [];
+  for (const name of ORPHAN_PROFILE_LOCK_FILES) {
+    const lockPath = path.join(resolved, name);
+    try {
+      if (fsSync.existsSync(lockPath)) {
+        fsSync.unlinkSync(lockPath);
+        cleaned.push(name);
+      }
+    } catch (err) {
+      console.warn(`[mochi:profile] Khong xoa duoc lockfile mo coi ${name}:`, err && err.message ? err.message : err);
+    }
+  }
+  if (cleaned.length > 0) {
+    console.log(`[mochi:profile] Da don ${cleaned.length} lockfile mo coi tai ${path.basename(resolved)}: ${cleaned.join(', ')}`);
+  }
+  return { cleaned, skippedBecauseLocked: false };
+}
+
+function getDirSizeBytesSync(dirPath, maxDepth = 6) {
+  let total = 0;
+  const walk = (cur, depth) => {
+    let entries = [];
+    try {
+      entries = fsSync.readdirSync(cur, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(cur, e.name);
+      if (e.isDirectory()) {
+        if (depth < maxDepth) walk(full, depth + 1);
+      } else {
+        try {
+          total += fsSync.statSync(full).size;
+        } catch (_) {}
+      }
+    }
+  };
+  if (fsSync.existsSync(dirPath)) walk(dirPath, 0);
+  return total;
+}
+
+/**
+ * Chi kiem tra & don dung 2 thu muc Default\Cache va Default\Code Cache cua profile 1688 khi vuot nguong MB.
+ * TUYET DOI KHONG cham Network\Cookies, Local Storage, Session Storage hay IndexedDB.
+ */
+function trim1688ProfileCacheIfLarge(profileDir, thresholdMB = MOCHI_1688_CACHE_THRESHOLD_MB, options = {}) {
+  const resolved = path.resolve(String(profileDir || ''));
+  if (!resolved || !fsSync.existsSync(resolved)) {
+    return { trimmed: false, beforeMB: 0, afterMB: 0, skippedBecauseLocked: false };
+  }
+  if (!options.assumeUnlocked && isChromeProfileLockedByProcess(resolved)) {
+    return { trimmed: false, beforeMB: 0, afterMB: 0, skippedBecauseLocked: true };
+  }
+  const cacheDirs = [
+    path.join(resolved, 'Default', 'Cache'),
+    path.join(resolved, 'Default', 'Code Cache')
+  ];
+  let totalBytes = 0;
+  for (const d of cacheDirs) {
+    totalBytes += getDirSizeBytesSync(d);
+  }
+  const beforeMB = Number((totalBytes / (1024 * 1024)).toFixed(2));
+  if (beforeMB <= Number(thresholdMB)) {
+    return { trimmed: false, beforeMB, afterMB: beforeMB, skippedBecauseLocked: false };
+  }
+
+  for (const d of cacheDirs) {
+    if (!fsSync.existsSync(d)) continue;
+    let entries = [];
+    try {
+      entries = fsSync.readdirSync(d);
+    } catch (_) {
+      continue;
+    }
+    for (const name of entries) {
+      try {
+        fsSync.rmSync(path.join(d, name), { recursive: true, force: true });
+      } catch (_) {}
+    }
+  }
+
+  let afterBytes = 0;
+  for (const d of cacheDirs) {
+    afterBytes += getDirSizeBytesSync(d);
+  }
+  const afterMB = Number((afterBytes / (1024 * 1024)).toFixed(2));
+  console.log(`[mochi:profile] Da don Cache 1688 an toan: ${beforeMB} MB -> ${afterMB} MB (giu nguyen Cookies & Local Storage).`);
+  return { trimmed: true, beforeMB, afterMB, skippedBecauseLocked: false };
+}
+
+async function save1688StorageStateBackup(ctx) {
+  if (!ctx) return false;
+  try {
+    const state = await ctx.storageState();
+    const cookiesCount = Array.isArray(state && state.cookies) ? state.cookies.length : 0;
+    if (cookiesCount === 0) return false;
+    await fs.mkdir(path.dirname(MOCHI_1688_STATE_BACKUP_PATH), { recursive: true });
+    const tmpPath = `${MOCHI_1688_STATE_BACKUP_PATH}.tmp.${Date.now()}`;
+    await fs.writeFile(tmpPath, JSON.stringify(state), { encoding: 'utf8' });
+    await fs.rename(tmpPath, MOCHI_1688_STATE_BACKUP_PATH);
+    console.log(`[mochi:1688] Da luu snapshot storageState backup (${cookiesCount} cookies).`);
+    return true;
+  } catch (err) {
+    console.warn('[mochi:1688] Khong luu duoc snapshot storageState backup:', err && err.message ? err.message : err);
+    return false;
+  }
+}
+
+async function tryRestore1688StorageState(ctx, page, targetUrl) {
+  if (!ctx || !page || !fsSync.existsSync(MOCHI_1688_STATE_BACKUP_PATH)) {
+    return false;
+  }
+  try {
+    const raw = await fs.readFile(MOCHI_1688_STATE_BACKUP_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    const cookies = Array.isArray(parsed && parsed.cookies)
+      ? parsed.cookies.filter((c) => c && c.name && c.value && c.domain)
+      : [];
+    if (cookies.length === 0) return false;
+
+    await ctx.addCookies(cookies);
+    const reloadUrl = targetUrl || 'https://www.1688.com/';
+    await page.goto(reloadUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    await page.waitForTimeout(2000);
+
+    const blockAfter = await detect1688Block(page);
+    if (!blockAfter.blocked) {
+      console.log(`[mochi:1688] Da tu khoi phuc phien 1688 tu ban backup (${cookies.length} cookies).`);
+      return true;
+    }
+    console.warn('[mochi:1688] Da thu nap backup cookie nhung van bi yeu cau dang nhap/xac minh:', blockAfter.reason);
+    return false;
+  } catch (err) {
+    console.warn('[mochi:1688] Loi khi thu khoi phuc phien 1688 tu backup:', err && err.message ? err.message : err);
+    return false;
+  }
+}
+
+function isChromeChannelMissingError(err) {
+  const msg = String((err && err.message) || err || '');
+  if (/profile|lock|singleton|user data dir|in use|already running|processsingleton/i.test(msg)) {
+    return false;
+  }
+  return /executable doesn't exist|chrome.*not found|cannot find.*chrome|ENOENT|channel.*chrome|failed to find.*chrome/i.test(msg);
+}
+
 async function launchChromeContext(profileDir, options = {}) {
   await fs.mkdir(profileDir, { recursive: true });
+  const resolvedProfile = path.resolve(profileDir);
+
+  if (isChromeProfileLockedByProcess(resolvedProfile)) {
+    const label = path.basename(resolvedProfile);
+    const lockErr = new Error(
+      `Profile "${label}" đang được mở bởi cửa sổ Chrome khác — vui lòng đóng cửa sổ Chrome đó trước khi chạy.`
+    );
+    lockErr.code = 'MOCHI_PROFILE_IN_USE';
+    throw lockErr;
+  }
+
+  cleanupOrphanProfileLocks(resolvedProfile, { assumeUnlocked: true });
+  if (resolvedProfile.toLowerCase() === path.resolve(MOCHI_PROFILE_1688_DIR).toLowerCase()) {
+    trim1688ProfileCacheIfLarge(resolvedProfile, MOCHI_1688_CACHE_THRESHOLD_MB, { assumeUnlocked: true });
+  }
+
   const launchOpts = {
     headless: false,
     viewport: options.viewport !== undefined ? options.viewport : null,
+    ignoreDefaultArgs: ['--enable-automation'],
     args: [
       '--disable-blink-features=AutomationControlled',
       '--no-first-run',
@@ -260,13 +482,16 @@ async function launchChromeContext(profileDir, options = {}) {
     ]
   };
   try {
-    return await chromium.launchPersistentContext(profileDir, {
+    return await chromium.launchPersistentContext(resolvedProfile, {
       ...launchOpts,
       channel: 'chrome'
     });
   } catch (err) {
+    if (!isChromeChannelMissingError(err)) {
+      throw err;
+    }
     console.warn('[mochi] channel chrome khong kha dung, dung Chromium mac dinh:', err.message);
-    return await chromium.launchPersistentContext(profileDir, launchOpts);
+    return await chromium.launchPersistentContext(resolvedProfile, launchOpts);
   }
 }
 
@@ -287,9 +512,15 @@ async function openMochiLoginBrowser(target) {
   try {
     const config = await loadMochiConfig();
     const profileDir = key === '1688' ? MOCHI_PROFILE_1688_DIR : MOCHI_PROFILE_FB_DIR;
+    const pendingCaptchaUrl =
+      key === '1688' &&
+      scanState.captchaBlocked &&
+      /^https:\/\/[^\/\s]*1688\.com(?:\/|$)/i.test(String(scanState.captchaUrl || '').trim())
+        ? String(scanState.captchaUrl).trim()
+        : '';
     const targetUrl =
       key === '1688'
-        ? 'https://www.1688.com'
+        ? (pendingCaptchaUrl || 'https://www.1688.com')
         : config.fbGroupUrl && /^https?:\/\//i.test(config.fbGroupUrl)
           ? config.fbGroupUrl
           : 'https://www.facebook.com';
@@ -297,11 +528,48 @@ async function openMochiLoginBrowser(target) {
     // Bắt buộc headless: false và KHÔNG tự thu nhỏ khi đăng nhập
     const ctx = await launchChromeContext(profileDir, { viewport: null });
     loginContexts[key] = ctx;
+
+    let backupTimer = null;
+    if (key === '1688') {
+      let lastBackupAt = 0;
+      const triggerBackupIfLoggedIn = async (p) => {
+        if (!p || p.isClosed()) return;
+        const nowMs = Date.now();
+        if (nowMs - lastBackupAt < 6000) return;
+        const curUrl = p.url() || '';
+        if (!/1688\.com/i.test(curUrl)) return;
+        if (/login\.1688\.com|login\.taobao\.com|passport\.1688|punish|sec\.1688/i.test(curUrl)) return;
+        lastBackupAt = nowMs;
+        await save1688StorageStateBackup(ctx);
+      };
+      ctx.on('page', (p) => {
+        p.on('load', () => { triggerBackupIfLoggedIn(p).catch(() => {}); });
+      });
+      backupTimer = setInterval(() => {
+        const pages = ctx.pages();
+        if (pages.length > 0) {
+          triggerBackupIfLoggedIn(pages[0]).catch(() => {});
+        }
+      }, 15000);
+    }
+
     ctx.on('close', () => {
+      if (backupTimer) {
+        clearInterval(backupTimer);
+        backupTimer = null;
+      }
       loginContexts[key] = null;
     });
 
     const page = ctx.pages()[0] || (await ctx.newPage());
+    if (key === '1688') {
+      page.on('load', () => {
+        const curUrl = page.url() || '';
+        if (/1688\.com/i.test(curUrl) && !/login\.1688\.com|login\.taobao\.com|passport\.1688|punish|sec\.1688/i.test(curUrl)) {
+          save1688StorageStateBackup(ctx).catch(() => {});
+        }
+      });
+    }
     await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch((err) => {
       console.warn(`[mochi:login-${key}] goto canh bao:`, err.message);
     });
@@ -392,6 +660,193 @@ async function callGeminiSingleLine(modelName, apiKey, promptText, imagePart) {
   }
 }
 
+const MOCHI_CONTENT_STYLES = [
+  {
+    id: 'whisper',
+    label: 'Thủ thỉ / cảm thán tự nhiên',
+    instruction: 'Kiểu thủ thỉ / cảm thán tự nhiên như đang nhắn tin nói chuyện trực tiếp với khách quen (không cần mở đầu bằng tên món đồ).'
+  },
+  {
+    id: 'detail',
+    label: 'Nhấn 1 chi tiết thật trên ảnh',
+    instruction: 'Nhấn đúng 1 chi tiết đắt giá nhìn thấy trên sản phẩm/ảnh (cổ bèo, khuy gỗ, nơ nhỏ, phối màu, đường thêu, hình in...).'
+  },
+  {
+    id: 'material',
+    label: 'Nhấn chất liệu & cảm giác mặc',
+    instruction: 'Nhấn chất liệu và cảm giác bé mặc thực tế (mềm, ấm, nhẹ, thấm hút, chạy nhảy cả ngày vẫn thoải mái).'
+  },
+  {
+    id: 'styling',
+    label: 'Gợi ý phối đồ đời thường',
+    instruction: 'Gợi ý phối đồ 1 câu ngắn gọn đời thường, tự nhiên (dễ mix với đồ sẵn có trong tủ của bé).'
+  },
+  {
+    id: 'occasion',
+    label: 'Gợi ý hoàn cảnh mặc thực tế',
+    instruction: 'Gợi ý hoàn cảnh mặc cụ thể ngoài đời (đi học, gió lạnh về, đi chơi cuối tuần, mặc ở nhà gọn gàng...).'
+  },
+  {
+    id: 'clean_drop',
+    label: 'Báo hàng mới gọn gàng, tỉnh táo',
+    instruction: 'Giọng chủ shop báo hàng mới vừa về, gọn gàng, tỉnh táo, có gu, không sến.'
+  },
+  {
+    id: 'mochi_friendly',
+    label: 'Giọng Mochi thân quen gần gũi',
+    instruction: 'Giọng Mochi thân quen gần gũi (được phép dùng tự nhiên "nhớ", "nha", "các mom", "xinh", "yêu" miễn không nằm trong mục Tạm nghỉ của bài này).'
+  }
+];
+
+const MOCHI_CONTENT_FALLBACKS = [
+  'Hàng mới về hôm nay, form gọn dễ mặc lắm nha',
+  'Lên thêm một mẫu mới vừa cập bến cho bé diện đi chơi',
+  'Mẫu mới chất mềm nhẹ, bé mặc chạy nhảy cả ngày vẫn êm',
+  'Vừa lọc được một mẫu tông màu dịu mắt, dễ phối đồ hằng ngày',
+  'Hàng mới chọn kỹ form dáng, lên ảnh ngoài đời đều gọn gàng'
+];
+
+let lastMochiContentStyleIdx = -1;
+let lastMochiFallbackIdx = -1;
+const sessionGeneratedContentLines = [];
+
+function extractRecentMochiContentLines(posts, limit = 12) {
+  const cap = Math.max(1, Number(limit) || 12);
+  const arr = Array.isArray(posts) ? posts : [];
+  const sorted = [...arr].sort((a, b) =>
+    String((b && b.createdAt) || '').localeCompare(String((a && a.createdAt) || ''))
+  );
+  const out = [];
+  const seen = new Set();
+  for (const p of sorted) {
+    if (!p) continue;
+    let line2 = '';
+    if (typeof p.finalCaption === 'string' && p.finalCaption.trim()) {
+      const parts = p.finalCaption.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (parts.length >= 2) line2 = parts[1];
+    }
+    if (!line2 && typeof p.aiContent === 'string') {
+      line2 = p.aiContent.trim();
+    }
+    if (!line2) continue;
+    const key = line2.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(line2);
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+function buildRecentCooldownHints(recentLines) {
+  const lines = (Array.isArray(recentLines) ? recentLines : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+  const last2 = lines.slice(0, 2);
+  const last3 = lines.slice(0, 3);
+
+  const avoidPhrases = [];
+  const avoidOpeners = [];
+  const notes = [];
+
+  if (last3.some((l) => /các\s+mom/i.test(l))) {
+    avoidPhrases.push('"các mom" / "các mom ơi"');
+  }
+  if (last2.some((l) => /\bxinh\b/i.test(l))) {
+    avoidPhrases.push('"xinh" (xinh lắm / xinh xắn / xinh yêu)');
+  }
+  if (last3.some((l) => /yêu\s+lắm|cưng\s+lắm/i.test(l))) {
+    avoidPhrases.push('"yêu lắm" / "cưng lắm"');
+  }
+  if (last3.some((l) => /\btết\b/i.test(l))) {
+    notes.push('Chỉ nhắc "Tết" nếu sản phẩm thật sự mang họa tiết/kiểu dáng Tết rõ rệt, tránh gắn "Tết" vào mẫu thường.');
+  }
+
+  const garmentOpenerRe = /^(set|áo|váy|quần|body|bodysuit|bộ)\b/i;
+  if (last2.length >= 2 && last2.every((l) => garmentOpenerRe.test(l))) {
+    avoidOpeners.push('Set / Áo / Váy / Quần / Body / Bộ');
+  }
+
+  return { avoidPhrases, avoidOpeners, notes };
+}
+
+function pickNextMochiContentStyle() {
+  const total = MOCHI_CONTENT_STYLES.length;
+  const candidateIndices = [];
+  for (let i = 0; i < total; i++) {
+    if (i !== lastMochiContentStyleIdx) candidateIndices.push(i);
+  }
+  const chosenIdx = candidateIndices[Math.floor(Math.random() * candidateIndices.length)];
+  lastMochiContentStyleIdx = chosenIdx;
+  return MOCHI_CONTENT_STYLES[chosenIdx];
+}
+
+function pickNextMochiFallbackLine() {
+  lastMochiFallbackIdx = (lastMochiFallbackIdx + 1) % MOCHI_CONTENT_FALLBACKS.length;
+  return MOCHI_CONTENT_FALLBACKS[lastMochiFallbackIdx];
+}
+
+function formatVietnamDateDDMMYYYY(nowMs = Date.now()) {
+  const vn = new Date(nowMs + 7 * 60 * 60 * 1000);
+  const dd = String(vn.getUTCDate()).padStart(2, '0');
+  const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = vn.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function buildMochiContentPrompt({ title = '', sizeText = '', criteria = '', recentLines = [], style = null, nowMs = Date.now() } = {}) {
+  const activeStyle = style || pickNextMochiContentStyle();
+  const todayVnStr = formatVietnamDateDDMMYYYY(nowMs);
+  const cleanRecent = (Array.isArray(recentLines) ? recentLines : [])
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 12);
+  const cooldown = buildRecentCooldownHints(cleanRecent);
+
+  const lines = [
+    'Bạn là chủ shop quần áo trẻ em đăng bài trong group khách quen "Mochi" (shop mẹ và bé).',
+    `Hôm nay là ngày ${todayVnStr} (giờ Việt Nam).`,
+    'Quy tắc thời điểm bắt buộc: TUYỆT ĐỐI KHÔNG nhắc đến các dịp lễ đã qua so với ngày hôm nay (ví dụ: sau ngày 25/12 tuyệt đối không viết "Noel", "Giáng sinh", "Christmas", "Xmas"; sau 31/10 không viết "Halloween"; sau mùa Trung thu không viết "Trung thu"...) — kể cả khi tiêu đề gốc 1688 hay mô tả sản phẩm có chứa các từ đó. Nếu đồ có tông đỏ/lễ hội sau ngày 25/12, hãy chuyển tự nhiên sang ngữ cảnh đi chơi cuối năm, đón năm mới, Tết hoặc mặc mùa lạnh.',
+    'Hãy viết ĐÚNG 1 DÒNG content tiếng Việt ngắn gọn (khoảng 6 đến 18 từ), văn phong tự nhiên, đời thường như chủ shop đang nhắn tin/trò chuyện thật với khách quen.',
+    'Tránh văn quảng cáo rập khuôn và tránh lặp lại công thức "[Tên món] + mặc đi chơi + xinh/yêu lắm + các mom".',
+    `Góc viết ưu tiên cho bài này (${activeStyle.label}): ${activeStyle.instruction}`
+  ];
+
+  if (cleanRecent.length > 0) {
+    lines.push('Danh sách tối đa 12 câu Dòng 2 gần nhất của shop (hãy chủ động đổi cách mở đầu và cách diễn đạt để không lặp nhịp):');
+    cleanRecent.forEach((l, idx) => {
+      lines.push(`${idx + 1}. ${l}`);
+    });
+  }
+
+  if (cooldown.avoidPhrases.length > 0 || cooldown.avoidOpeners.length > 0 || cooldown.notes.length > 0) {
+    lines.push('Tạm nghỉ ở bài này để tránh lặp liên tiếp (nhịp nghỉ mềm):');
+    if (cooldown.avoidPhrases.length > 0) {
+      lines.push(`- Tạm không dùng các cụm vừa xuất hiện ở bài gần đây: ${cooldown.avoidPhrases.join(', ')}.`);
+    }
+    if (cooldown.avoidOpeners.length > 0) {
+      lines.push(`- 2 bài gần nhất đều mở đầu bằng danh từ loại đồ (${cooldown.avoidOpeners.join(', ')}), bài này KHÔNG mở đầu bằng các từ đó mà hãy vào câu tự nhiên theo góc viết ở trên.`);
+    }
+    for (const note of cooldown.notes) {
+      lines.push(`- ${note}`);
+    }
+  }
+
+  lines.push(
+    'Ràng buộc đầu ra bắt buộc:',
+    '- Chỉ trả về JSON đúng định dạng: {"line": "...", "isFullSet": true hoặc false}',
+    '- Trường "isFullSet": đặt true nếu sản phẩm bán NGUYÊN BỘ/CẢ SET nhiều món đi kèm (áo + quần/váy...), đặt false nếu chỉ bán LẺ 1 món (chỉ áo, chỉ quần, chỉ váy, chỉ bodysuit hoặc phụ kiện lẻ).',
+    '- Duy nhất 1 dòng content ngắn gọn (6-18 từ), KHÔNG dấu ngoặc kép bao quanh nội dung.',
+    '- KHÔNG kèm mã bài (như M231226.01), KHÔNG kèm dòng Size, KHÔNG kèm giá tiền, KHÔNG dùng hashtag (#...).',
+    '- Tối đa 0-2 emoji nhẹ nhàng tự nhiên (hoặc không cần emoji).',
+    title ? `- Tên / ghi chú sản phẩm: ${title}` : '- Tên sản phẩm: (xem ảnh sản phẩm đính kèm nếu có)',
+    sizeText ? `- Size: ${sizeText}` : '',
+    criteria ? `- Tiêu chí / phong cách nhóm: ${criteria}` : ''
+  );
+
+  return lines.filter(Boolean).join('\n');
+}
+
 async function generateMochiAiContent(input = {}) {
   const config = await loadMochiConfig();
   const { apiKey, source: keySource } = resolveEffectiveGeminiApiKey(config);
@@ -422,27 +877,20 @@ async function generateMochiAiContent(input = {}) {
     } catch (_) {}
   }
 
-  const promptText = [
-    'Bạn là chủ shop quần áo trẻ em đăng bài trong group khách quen "Mochi" (shop mẹ và bé).',
-    'Hãy viết ĐÚNG 1 DÒNG content tiếng Việt ngắn gọn (khoảng 6 đến 18 từ), văn phong thật tự nhiên, gần gũi, đời thường (có thể xưng hô thân thiện như "các mom", "nhớ", "xinh lắm", "tôn da lắm", gợi ý phối đồ nhẹ nếu hợp).',
-    'Học đúng giọng điệu từ 5 bài mẫu thực tế sau của shop (KHÔNG sao chép y nguyên, hãy sáng tạo theo sản phẩm hiện tại):',
-    '1. Thêm một sắc hồng đón Tết nhớ 🌸🎀',
-    '2. Mặc thế này mà đi chơi Tết thì xinh lắm',
-    '3. Body suit kẻ siêu xinh và ấm, các mom có thể mix cùng áo len hồng hoặc trắng đều yêu',
-    '4. Sẵn sàng đường đua sắm Tết',
-    '5. Set áo len chân váy dạ này mặc lên tôn da lắm',
-    'Ràng buộc đầu ra bắt buộc:',
-    '- Chỉ trả về JSON đúng định dạng: {"line": "...", "isFullSet": true hoặc false}',
-    '- Trường "isFullSet": đặt true nếu sản phẩm bán NGUYÊN BỘ/CẢ SET nhiều món đi kèm (áo + quần/váy...), đặt false nếu chỉ bán LẺ 1 món (chỉ áo, chỉ quần, chỉ váy, chỉ bodysuit hoặc phụ kiện lẻ).',
-    '- Duy nhất 1 dòng content ngắn gọn (6-18 từ), KHÔNG dấu ngoặc kép bao quanh nội dung.',
-    '- KHÔNG kèm mã bài (như M231226.01), KHÔNG kèm dòng Size, KHÔNG kèm giá tiền, KHÔNG dùng hashtag (#...).',
-    '- Tối đa 0-2 emoji nhẹ nhàng tự nhiên (hoặc không cần emoji).',
-    title ? `- Tên / ghi chú sản phẩm: ${title}` : '- Tên sản phẩm: (xem ảnh sản phẩm đính kèm nếu có)',
-    sizeText ? `- Size: ${sizeText}` : '',
-    criteria ? `- Tiêu chí / phong cách nhóm: ${criteria}` : ''
-  ]
-    .filter(Boolean)
-    .join('\n');
+  let recentLines = Array.isArray(input.recentLines) ? input.recentLines : null;
+  if (!recentLines) {
+    const storedPosts = await readMochiPosts().catch(() => []);
+    const storedLines = extractRecentMochiContentLines(storedPosts, 12);
+    recentLines = [...sessionGeneratedContentLines, ...storedLines].slice(0, 12);
+  }
+  const chosenStyle = pickNextMochiContentStyle();
+  const promptText = buildMochiContentPrompt({
+    title,
+    sizeText,
+    criteria,
+    recentLines,
+    style: chosenStyle
+  });
 
   const now = Date.now();
   const models = Array.from(DEFAULT_GEMINI_MODELS_FALLBACK);
@@ -462,6 +910,10 @@ async function generateMochiAiContent(input = {}) {
       const resObj = await callGeminiSingleLine(modelName, apiKey, promptText, imagePart);
       markAiModelSuccess(modelName, resObj.usageMetadata, Date.now() - t0);
       chosenLine = resObj.line;
+      if (chosenLine) {
+        sessionGeneratedContentLines.unshift(chosenLine);
+        if (sessionGeneratedContentLines.length > 20) sessionGeneratedContentLines.length = 20;
+      }
       geminiIsFullSet = resObj.isFullSet;
       usedModel = modelName;
       attempts.push({ model: modelName, ok: true });
@@ -994,7 +1446,7 @@ function build1688OfferlistUrl(rawShopUrl) {
 }
 
 async function detect1688Block(page) {
-  return page
+  const res = await page
     .evaluate(() => {
       const isVis = (el) => {
         if (!el || !el.isConnected) return false;
@@ -1008,12 +1460,23 @@ async function detect1688Block(page) {
       const url = window.location.href || '';
       const title = document.title || '';
       const bodyText = (document.body ? document.body.innerText : '').slice(0, 1500);
-      const sliderNodes = Array.from(
-        document.querySelectorAll(
-          '#nc_1_n1z, .nc_iconfont, .baxia-dialog, iframe[src*="punish"], iframe[src*="baxia"], iframe[src*="captcha"], .J_MIDDLEWARE_FRAME_WIDGET'
-        )
-      );
-      const hasSlider = sliderNodes.some(isVis);
+      const sliderSelectors = [
+        '#nc_1_n1z',
+        '.nc_iconfont',
+        '.baxia-dialog',
+        'iframe[src*="punish"]',
+        'iframe[src*="baxia"]',
+        'iframe[src*="captcha"]',
+        '.J_MIDDLEWARE_FRAME_WIDGET'
+      ];
+      const matchedSelectors = [];
+      for (const sel of sliderSelectors) {
+        const nodes = Array.from(document.querySelectorAll(sel));
+        if (nodes.some(isVis)) {
+          matchedSelectors.push(sel);
+        }
+      }
+      const hasSlider = matchedSelectors.length > 0;
       const isPunishUrl = /punish|sec\.1688|verify|captcha|baxia/i.test(url);
       const isLoginUrl = /login\.1688\.com|login\.taobao\.com|passport\.1688/i.test(url);
       const hasCaptchaText = /滑块|拖动滑块|人机验证|安全验证|访问验证/.test(bodyText);
@@ -1024,12 +1487,24 @@ async function detect1688Block(page) {
         blocked: hasSlider || isPunishUrl || isLoginUrl || hasCaptchaText,
         isLogin: isLoginUrl,
         isCaptcha: hasSlider || isPunishUrl || hasCaptchaText,
+        hasSlider,
+        matchedSelector: matchedSelectors.join(', '),
+        hasCaptchaText,
+        isPunishUrl,
+        isLoginUrl,
         reason,
         url,
         title
       };
     })
-    .catch(() => ({ blocked: false, isLogin: false, isCaptcha: false, reason: '', url: '', title: '' }));
+    .catch(() => ({ blocked: false, isLogin: false, isCaptcha: false, hasSlider: false, matchedSelector: '', hasCaptchaText: false, isPunishUrl: false, isLoginUrl: false, reason: '', url: '', title: '' }));
+
+  if (res && res.blocked) {
+    console.warn(
+      `[mochi:1688:block] trigger: hasSlider=${res.hasSlider} matchedSelector="${res.matchedSelector || ''}" hasCaptchaText=${res.hasCaptchaText} isPunishUrl=${res.isPunishUrl} isLoginUrl=${res.isLoginUrl} url=${res.url}`
+    );
+  }
+  return res;
 }
 
 async function callGeminiJsonRaw(modelName, apiKey, promptText, imagePart, temperature = 0.25) {
@@ -4238,8 +4713,12 @@ async function runMochiScan1688(options = {}) {
   scanState.message = 'Đang mở Chrome profile 1688...';
 
   let ctx = null;
+  let hadClean1688Page = false;
+  let restore1688Attempted = false;
+  let openedDetailCount = 0;
   try {
     const existingPosts = await readMochiPosts();
+    const sessionRecentLines = extractRecentMochiContentLines(existingPosts, 12);
     const seenHistory = await readMochiSeenHistory(20);
     const exclusionSet = buildMochiExclusionSet(existingPosts, seenHistory, 20);
 
@@ -4264,14 +4743,42 @@ async function runMochiScan1688(options = {}) {
       scanState.phase = 'SCANNING_SHOP';
       scanState.message = `Đang quét shop ${sIdx + 1}/${selectedShops.length}: ${shopUrl}`;
 
-      const shopScanRes = await scanSingle1688ShopList(page, shopUrl, limitPerShop, {
-        exclusionSet,
-        maxPagesPerShop: MOCHI_MAX_PAGES_PER_SHOP,
-        returnMeta: true,
-        onPageProgress: ({ pageNum, pageOfferCount }) => {
-          scanState.message = `Đang quét shop ${sIdx + 1}/${selectedShops.length} (trang ${pageNum}/${MOCHI_MAX_PAGES_PER_SHOP}, thấy ${pageOfferCount} mẫu)...`;
+      const scanShopOnce = () =>
+        scanSingle1688ShopList(page, shopUrl, limitPerShop, {
+          exclusionSet,
+          maxPagesPerShop: MOCHI_MAX_PAGES_PER_SHOP,
+          returnMeta: true,
+          onPageProgress: ({ pageNum, pageOfferCount }) => {
+            scanState.message = `Đang quét shop ${sIdx + 1}/${selectedShops.length} (trang ${pageNum}/${MOCHI_MAX_PAGES_PER_SHOP}, thấy ${pageOfferCount} mẫu)...`;
+          }
+        });
+
+      let shopScanRes;
+      try {
+        shopScanRes = await scanShopOnce();
+      } catch (scanErr) {
+        const isPureLoginRedirect = Boolean(
+          scanErr &&
+          scanErr.code === 'MOCHI_1688_CAPTCHA' &&
+          scanErr.blockInfo &&
+          scanErr.blockInfo.isLogin &&
+          !scanErr.blockInfo.isCaptcha
+        );
+        if (isPureLoginRedirect && !restore1688Attempted) {
+          restore1688Attempted = true;
+          scanState.message = 'Phát hiện 1688 yêu cầu đăng nhập — đang thử khôi phục phiên từ bản backup...';
+          const restored = await tryRestore1688StorageState(ctx, page, shopUrl);
+          if (restored) {
+            scanState.message = `Đã tự khôi phục phiên 1688 từ bản backup — tiếp tục quét shop ${sIdx + 1}/${selectedShops.length}...`;
+            shopScanRes = await scanShopOnce();
+          } else {
+            throw scanErr;
+          }
+        } else {
+          throw scanErr;
         }
-      });
+      }
+      hadClean1688Page = true;
       const uniqueOffers = shopScanRes.newOffers || [];
       const skippedDupHere = shopScanRes.skippedDupCount || 0;
       const totalScannedHere = shopScanRes.totalScannedCount || 0;
@@ -4366,7 +4873,13 @@ async function runMochiScan1688(options = {}) {
         scanState.phase = 'FETCHING_DETAIL';
         scanState.message = `Đang bóc chi tiết & tải ảnh mẫu ${pIdx + 1}/${picks.length} (ID ${offer.offerId}, AI ${score}/100)...`;
 
-        await humanPause(2200, 4200);
+        if (openedDetailCount > 0 && openedDetailCount % 5 === 0) {
+          console.log(`[mochi:scan] Nghỉ hạ nhiệt 10–15s sau ${openedDetailCount} trang detail.1688.com...`);
+          scanState.message = `Đang nghỉ hạ nhiệt 10–15s sau ${openedDetailCount} mẫu chi tiết để tránh captcha 1688...`;
+          await humanPause(10000, 15000);
+        }
+        await humanPause(4000, 7000);
+        openedDetailCount += 1;
         const detail = await scrape1688ProductDetail(page, offer, costOptions);
 
         // Lop B: Gemini phan loai SKU (MAIN_SET_FULL / MAIN_ITEM / DECOY_OR_ACCESSORY) cho Top 1-3 co >= 2 bien the
@@ -4519,13 +5032,18 @@ async function runMochiScan1688(options = {}) {
             exchangeRateCny: costOptions.exchangeRateCny,
             fixedMarkupVnd: costOptions.fixedMarkupVnd,
             imagePath: savedImages[0] || '',
+            recentLines: sessionRecentLines,
             _contextLabel: `Đang viết content AI cho mẫu ${offer.offerId}`
           });
           aiContent = aiRes.aiContent;
           if (typeof aiRes.isFullSet === 'boolean') aiIsFullSet = aiRes.isFullSet;
         } catch (aiErr) {
           console.warn('[mochi:scan] Loi viet content AI cho offer', offer.offerId, aiErr.message);
-          aiContent = 'Mẫu mới xinh lắm các mom ơi';
+          aiContent = pickNextMochiFallbackLine();
+        }
+        if (aiContent) {
+          sessionRecentLines.unshift(aiContent);
+          if (sessionRecentLines.length > 12) sessionRecentLines.length = 12;
         }
 
         const aiListingType = detail.variantAnalysis && detail.variantAnalysis.listingType ? detail.variantAnalysis.listingType : '';
@@ -4633,6 +5151,10 @@ async function runMochiScan1688(options = {}) {
     throw err;
   } finally {
     if (ctx) {
+      if (hadClean1688Page && !scanState.captchaBlocked) {
+        await save1688StorageStateBackup(ctx).catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, MOCHI_PROFILE_FLUSH_MS));
       await ctx.close().catch(() => {});
     }
     scanRunning = false;
@@ -5001,6 +5523,10 @@ async function runMochiScheduleBatch() {
       await minimizeBrowserWindow(ctx, page, { disableMinimize: false }).catch(() => {});
     }
 
+    const MAX_CONSECUTIVE_FAILURES = 3;
+    let consecutiveFailures = 0;
+    let stoppedByCircuitBreaker = false;
+
     for (let i = 0; i < pendingScheduled.length; i++) {
       if (scheduleStopRequested) break;
       const post = pendingScheduled[i];
@@ -5074,6 +5600,7 @@ async function runMochiScheduleBatch() {
           'SCHEDULED'
         ).catch(() => {});
         scheduleState.succeededCount += 1;
+        consecutiveFailures = 0;
         scheduleState.message = `Đã lên lịch xong ${i + 1}/${pendingScheduled.length} (${scheduleState.currentPostCode} → ${dateVal} ${timeVal}).`;
       } catch (postErr) {
         const errMsg = postErr && postErr.message ? postErr.message : String(postErr);
@@ -5093,7 +5620,15 @@ async function runMochiScheduleBatch() {
           errorMessage: errMsg
         }).catch(() => {});
         console.error(`[mochi:schedule] Bai ${post.id} that bai:`, errMsg);
+        consecutiveFailures += 1;
         if (/đăng xuất|xác minh/i.test(errMsg)) {
+          break;
+        }
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+          stoppedByCircuitBreaker = true;
+          console.warn(
+            `[mochi:schedule] Da tu dung sau ${MAX_CONSECUTIVE_FAILURES} bai loi lien tiep (da xong ${scheduleState.succeededCount}/${scheduleState.totalCount}, loi ${scheduleState.failedCount}).`
+          );
           break;
         }
       } finally {
@@ -5111,11 +5646,14 @@ async function runMochiScheduleBatch() {
       processedCount: scheduleState.processedCount,
       succeededCount: scheduleState.succeededCount,
       failedCount: scheduleState.failedCount,
-      stoppedByUser: scheduleStopRequested
+      stoppedByUser: scheduleStopRequested,
+      stoppedByCircuitBreaker
     };
-    scheduleState.message = scheduleStopRequested
-      ? `Đã dừng lên lịch theo yêu cầu: thành công ${scheduleState.succeededCount}/${scheduleState.totalCount}, lỗi ${scheduleState.failedCount}.`
-      : `Hoàn tất lên lịch hàng loạt: thành công ${scheduleState.succeededCount}/${scheduleState.totalCount}, lỗi ${scheduleState.failedCount}.`;
+    scheduleState.message = stoppedByCircuitBreaker
+      ? `Đã tự dừng sau ${MAX_CONSECUTIVE_FAILURES} bài lỗi liên tiếp (đã xong ${scheduleState.succeededCount}/${scheduleState.totalCount}, lỗi ${scheduleState.failedCount}). Vui lòng kiểm tra bài lỗi gần nhất.`
+      : scheduleStopRequested
+        ? `Đã dừng lên lịch theo yêu cầu: thành công ${scheduleState.succeededCount}/${scheduleState.totalCount}, lỗi ${scheduleState.failedCount}.`
+        : `Hoàn tất lên lịch hàng loạt: thành công ${scheduleState.succeededCount}/${scheduleState.totalCount}, lỗi ${scheduleState.failedCount}.`;
     return { ok: true, schedule: getMochiScheduleStatus() };
   } finally {
     if (ctx) {
@@ -5173,7 +5711,18 @@ module.exports = {
   validateMochiScan1688BeforeRun,
   runMochiScan1688,
   startMochiScan1688InBackground,
+  MOCHI_1688_STATE_BACKUP_PATH,
+  isChromeProfileLockedByProcess,
+  cleanupOrphanProfileLocks,
+  trim1688ProfileCacheIfLarge,
+  isChromeChannelMissingError,
   openMochiLoginBrowser,
+  MOCHI_CONTENT_STYLES,
+  extractRecentMochiContentLines,
+  buildRecentCooldownHints,
+  pickNextMochiContentStyle,
+  pickNextMochiFallbackLine,
+  buildMochiContentPrompt,
   generateMochiAiContent,
   postMochiToFacebookGroup
 };
